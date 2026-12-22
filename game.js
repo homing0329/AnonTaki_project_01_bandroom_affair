@@ -1298,6 +1298,14 @@ class ScorePopupManager {
     floatEl.style.setProperty('--fly-x', `${deltaX}px`);
     floatEl.style.setProperty('--fly-y', `${deltaY}px`);
 
+    const sceneScale = window.gameSceneScaler?.currentScale || 1;
+    const flyScale = Math.max(0.55, Math.min(1, sceneScale));
+    floatEl.style.setProperty('--fly-scale', flyScale.toFixed(3));
+    floatEl.style.setProperty(
+      '--fly-rotate',
+      document.body.classList.contains('is-mobile-game-rotated') ? '90deg' : '0deg'
+    );
+
     document.body.appendChild(floatEl);
 
     // Flight duration matches CSS animation (800ms)
@@ -1526,6 +1534,7 @@ const I18N = {
     cheatBadgeInvincible: '🛡️ UMITAKI (無敵)',
     dockPreferencesLabel: '系統偏好設定',
     dockMissionLabel: '任務與說明控制',
+    toggleRotateBtn: '切換橫屏 / 直向顯示',
     endRestoreHint: '點擊任意處返回結算',
     dragWindowHint: '按住可拖動視窗',
     viewBgBtn: '查看背景圖片',
@@ -1650,6 +1659,7 @@ const I18N = {
     cheatBadgeInvincible: '🛡️ UMITAKI (无敌)',
     dockPreferencesLabel: '系统偏好设置',
     dockMissionLabel: '任务与说明控制',
+    toggleRotateBtn: '切换横屏 / 竖屏显示',
     endRestoreHint: '点击任意处返回结算',
     dragWindowHint: '按住可拖动窗口',
     viewBgBtn: '查看背景图片',
@@ -1774,6 +1784,7 @@ const I18N = {
     cheatBadgeInvincible: '🛡️ UMITAKI (INVINCIBLE)',
     dockPreferencesLabel: 'System Preferences',
     dockMissionLabel: 'Game Controls & Guide',
+    toggleRotateBtn: 'Toggle Landscape / Portrait',
     endRestoreHint: 'Click anywhere to return to results',
     dragWindowHint: 'Drag to move window',
     viewBgBtn: 'View ending artwork',
@@ -2174,6 +2185,7 @@ class UIManager {
       this.screens.cover?.classList.remove('is-modal-open');
     }
     this.screens[name]?.classList.add('screen--active');
+    document.body.classList.toggle('is-game-active', name === 'game');
 
     // Symmetrical HUD Dock: Help & Rules in-game / end screen; hidden on cover & start modal
     if (this.gameplayHelp) {
@@ -2188,6 +2200,9 @@ class UIManager {
         divider.style.display = (name === 'start' || name === 'cover') ? 'none' : 'block';
       }
     }
+
+    window.gameSceneScaler?.apply();
+    requestAnimationFrame(() => window.gameSceneScaler?.apply());
   }
 
   closeNameModal() {
@@ -2448,6 +2463,7 @@ class UIManager {
       if (fadeIn) this.endingOverlay.classList.add('is-fading-in');
       if (horrorFadeIn) this.endingOverlay.classList.add('is-horror-fade-in');
     }
+    window.gameSceneScaler?.apply();
   }
 
   setEndingStoryLines(lines = [], visibleCount = 0) {
@@ -3110,18 +3126,14 @@ class GameManager {
         this.ui.closeCreditsQrZoom();
       }
     });
-    document.getElementById('gameplay-help-btn')?.addEventListener('click', (e) => {
+    const handleHelpClick = (e) => {
       e.stopPropagation();
       if (this.gamePhase === 'playing') {
         this._pauseGame('rules');
       }
       this.ui.openRules();
-    });
-    document.getElementById('close-rules-btn')?.addEventListener('click', () => this.ui.closeRules());
-    this.ui.rulesModal?.addEventListener('close', () => {
-      this._resumeGame('rules');
-    });
-    document.getElementById('gameplay-exit-btn')?.addEventListener('click', (e) => {
+    };
+    const handleExitClick = (e) => {
       e.stopPropagation();
       if (this.gamePhase === 'playing') {
         this._pauseGame('exit');
@@ -3129,6 +3141,19 @@ class GameManager {
         return;
       }
       this.returnToMenu();
+    };
+
+    document.getElementById('gameplay-help-btn')?.addEventListener('click', handleHelpClick);
+    document.getElementById('hud-help-btn')?.addEventListener('click', handleHelpClick);
+    document.getElementById('close-rules-btn')?.addEventListener('click', () => this.ui.closeRules());
+    this.ui.rulesModal?.addEventListener('close', () => {
+      this._resumeGame('rules');
+    });
+    document.getElementById('gameplay-exit-btn')?.addEventListener('click', handleExitClick);
+    document.getElementById('hud-exit-btn')?.addEventListener('click', handleExitClick);
+    document.getElementById('hud-rotate-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      window.gameSceneScaler?.togglePortraitRotation();
     });
     document.getElementById('exit-cancel-btn')?.addEventListener('click', () => {
       this.ui.closeExitConfirm();
@@ -3224,6 +3249,7 @@ class GameManager {
         if (this._activeKissPointerId !== null) return;
 
         // 限定只有遊戲畫面（office-scene）或 KISS 按鈕才可以按來觸發 kiss，點擊 HUD/Boss 狀態 bar 不觸發
+        if (e.target.closest('.hud')) return;
         const isKissArea = e.target.closest('#office-scene') || e.target.closest('#kiss-btn');
         if (!isKissArea) return;
         if (e.target.closest('#gameplay-help-container')) return;
@@ -3586,6 +3612,7 @@ class GameManager {
 
     // Transform scene: pitch-black outer bg, hide HUD & side docks, gloomy desaturated room
     document.body.classList.add('is-horror-mode');
+    window.gameSceneScaler?.apply();
     this.horrorNoise.start(0);
 
     // Stage 1 (0s - 2s): BC_horror_01 & DE_horror_01
@@ -3780,6 +3807,7 @@ class GameManager {
     this._clearHorrorTimers();
     this.horrorNoise?.stop();
     document.body.classList.remove('is-horror-mode');
+    window.gameSceneScaler?.apply();
 
     const dialogueBox = document.getElementById('horror-dialogue-box');
     if (dialogueBox) {
@@ -3980,53 +4008,177 @@ class GameManager {
 }
 
 /* =============================================================================
- * GAME SCENE SCALER — responsive scale-to-fit for mobile
+ * GAME SCENE SCALER — dual-axis 1200x620 contain scaling + mobile 2A auto-rotate
  * ============================================================================= */
 
 class GameSceneScaler {
   constructor() {
+    this.viewport = document.getElementById('office-scene-viewport');
     this.scene = document.getElementById('office-scene');
     this.gameScreen = document.getElementById('game-screen');
-    this.designWidth = 960; // px — the width the scene layout was designed for
+    this.hud = this.gameScreen?.querySelector('.hud') || null;
+    this.rotateBtn = document.getElementById('hud-rotate-btn');
+    this.endingOverlay = document.getElementById('ending-overlay');
+
+    this.designWidth = 1200; // px — matches desktop #app max width & sprite layout
+    this.designHeight = 620; // px — fixed internal scene stage height
+    this.currentScale = 1;
+    this.preferPortrait = false; // false => auto-rotate mobile portrait into landscape (2A)
 
     this._onResize = this._onResize.bind(this);
-    window.addEventListener('resize', this._onResize);
+    this._scheduleApply = this._scheduleApply.bind(this);
 
-    // Also handle orientation change on mobile
+    window.addEventListener('resize', this._scheduleApply);
     window.addEventListener('orientationchange', () => {
-      setTimeout(this._onResize, 150);
+      this._onResize();
+      setTimeout(this._onResize, 120);
+      setTimeout(this._onResize, 360);
     });
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', this._scheduleApply);
+      window.visualViewport.addEventListener('scroll', this._scheduleApply);
+    }
+
+    if (typeof ResizeObserver !== 'undefined' && this.hud) {
+      this._hudObserver = new ResizeObserver(this._scheduleApply);
+      this._hudObserver.observe(this.hud);
+    }
+  }
+
+  _scheduleApply() {
+    if (this._rafId) cancelAnimationFrame(this._rafId);
+    this._rafId = requestAnimationFrame(() => {
+      this._rafId = null;
+      this._onResize();
+    });
+  }
+
+  togglePortraitRotation() {
+    this.preferPortrait = !this.preferPortrait;
+    this._onResize();
   }
 
   apply() {
     this._onResize();
   }
 
+  _clearMobileClasses() {
+    document.body.classList.remove(
+      'is-mobile-game-rotated',
+      'is-mobile-game-compact',
+      'is-mobile-game-overlay-hud',
+      'is-mobile-game-portrait'
+    );
+  }
+
   _onResize() {
-    if (!this.scene) return;
-    const parentWidth = this.scene.parentElement?.clientWidth
-      || this.gameScreen?.clientWidth
-      || 0;
-    const bodyStyle = window.getComputedStyle(document.body);
-    const bodyPadX = (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
-    const containerWidth = parentWidth > 0
-      ? parentWidth
-      : Math.max(0, window.innerWidth - bodyPadX);
+    if (!this.scene || !this.gameScreen) return;
 
-    const scale = Math.min(1, containerWidth / this.designWidth);
+    const vv = window.visualViewport;
+    const vw = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
+    const vh = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
+    const vTop = Math.round(vv ? vv.offsetTop : 0);
+    const vLeft = Math.round(vv ? vv.offsetLeft : 0);
 
-    if (scale < 1) {
-      this.scene.style.transform = `scale(${scale})`;
-      this.scene.style.transformOrigin = 'top left';
-      this.scene.style.width = `${this.designWidth}px`;
-      this.scene.style.height = `620px`;
-      // Adjust container height to match scaled height
-      this.scene.style.marginBottom = `${-(620 * (1 - scale)) + 12}px`;
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--vv-width', `${vw}px`);
+    rootStyle.setProperty('--vv-height', `${vh}px`);
+    rootStyle.setProperty('--vv-top', `${vTop}px`);
+    rootStyle.setProperty('--vv-left', `${vLeft}px`);
+
+    const isGameActive = this.gameScreen.classList.contains('screen--active');
+    const isEndingVisible = Boolean(this.endingOverlay && !this.endingOverlay.hidden);
+
+    if (!isGameActive || isEndingVisible) {
+      this._clearMobileClasses();
+      return;
+    }
+
+    const isCoarsePointer =
+      window.matchMedia('(pointer: coarse), (any-pointer: coarse)').matches ||
+      ((('ontouchstart' in window) || (navigator.maxTouchPoints > 0)) && Math.min(vw, vh) <= 640);
+    const isPortrait = vh > vw;
+    const isMobilePortrait = isCoarsePointer && isPortrait && vw <= 640;
+    const isMobileLandscape = !isPortrait && (vh <= 540 || (isCoarsePointer && vw <= 1024));
+
+    const useRotatedLandscape = isMobilePortrait && !this.preferPortrait;
+    const usePortraitStage = isMobilePortrait && this.preferPortrait;
+    const useCompactHud = useRotatedLandscape || isMobileLandscape || isMobilePortrait || vw <= 900 || vh <= 660;
+    const useOverlayHud = useRotatedLandscape || isMobileLandscape || vh <= 520;
+
+    document.body.classList.toggle('is-mobile-game-rotated', useRotatedLandscape);
+    document.body.classList.toggle('is-mobile-game-compact', useCompactHud);
+    document.body.classList.toggle('is-mobile-game-overlay-hud', useOverlayHud);
+    document.body.classList.toggle('is-mobile-game-portrait', usePortraitStage);
+
+    if (this.rotateBtn) {
+      this.rotateBtn.hidden = !isMobilePortrait;
+      this.rotateBtn.setAttribute('aria-pressed', String(useRotatedLandscape));
+      this.rotateBtn.classList.toggle('is-rotated', useRotatedLandscape);
+    }
+
+    // Measure stage available space after CSS classes take effect
+    const isHorror = document.body.classList.contains('is-horror-mode');
+    let availW;
+    let availH;
+
+    if (useRotatedLandscape) {
+      const gsStyle = window.getComputedStyle(this.gameScreen);
+      const padX = (parseFloat(gsStyle.paddingLeft) || 0) + (parseFloat(gsStyle.paddingRight) || 0);
+      const padY = (parseFloat(gsStyle.paddingTop) || 0) + (parseFloat(gsStyle.paddingBottom) || 0);
+      // Width & height are swapped in the 90deg rotated stage
+      availW = Math.max(120, vh - padX);
+      availH = Math.max(120, vw - padY);
     } else {
-      this.scene.style.transform = '';
+      const bodyStyle = window.getComputedStyle(document.body);
+      const bodyPadX = (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
+      const bodyPadY = (parseFloat(bodyStyle.paddingTop) || 0) + (parseFloat(bodyStyle.paddingBottom) || 0);
+      const gsStyle = window.getComputedStyle(this.gameScreen);
+      const gsPadX = (parseFloat(gsStyle.paddingLeft) || 0) + (parseFloat(gsStyle.paddingRight) || 0);
+      const gsPadY = (parseFloat(gsStyle.paddingTop) || 0) + (parseFloat(gsStyle.paddingBottom) || 0);
+
+      availW = Math.max(120, Math.min(this.designWidth, vw - bodyPadX - gsPadX));
+      availH = Math.max(120, vh - bodyPadY - gsPadY);
+    }
+
+    // Reserve HUD height only when HUD is in normal flow (not overlay & not horror mode)
+    if (!useOverlayHud && !isHorror && this.hud) {
+      const hudStyle = window.getComputedStyle(this.hud);
+      const hudMargin = (parseFloat(hudStyle.marginTop) || 0) + (parseFloat(hudStyle.marginBottom) || 0);
+      const hudHeight = Math.ceil(this.hud.offsetHeight + hudMargin);
+      availH = Math.max(120, availH - hudHeight);
+    }
+
+    const scale = Math.max(0.15, Math.min(1, availW / this.designWidth, availH / this.designHeight));
+    this.currentScale = scale;
+    rootStyle.setProperty('--scene-scale', scale.toFixed(4));
+
+    const scaledW = +(this.designWidth * scale).toFixed(2);
+    const scaledH = +(this.designHeight * scale).toFixed(2);
+    rootStyle.setProperty('--stage-scaled-w', `${scaledW}px`);
+
+    if (this.viewport) {
+      if (scale < 0.999) {
+        this.viewport.style.width = `${scaledW}px`;
+        this.viewport.style.height = `${scaledH}px`;
+      } else {
+        this.viewport.style.width = `${this.designWidth}px`;
+        this.viewport.style.height = `${this.designHeight}px`;
+      }
+    }
+
+    if (scale < 0.999) {
+      this.scene.style.width = `${this.designWidth}px`;
+      this.scene.style.height = `${this.designHeight}px`;
+      this.scene.style.transformOrigin = 'top left';
+      this.scene.style.transform = `scale(${scale})`;
+      this.scene.style.marginBottom = '0px';
+    } else {
+      this.scene.style.width = `${this.designWidth}px`;
+      this.scene.style.height = `${this.designHeight}px`;
       this.scene.style.transformOrigin = '';
-      this.scene.style.width = '';
-      this.scene.style.height = '';
+      this.scene.style.transform = '';
       this.scene.style.marginBottom = '';
     }
   }
