@@ -2389,14 +2389,22 @@ class UIManager {
     if (this.cheatCodeInput) this.cheatCodeInput.value = '';
     this.cheatModal?.showModal();
     this.cheatCodeInput?.focus();
+    window.gameSceneScaler?.applySettled();
   }
 
   closeCheatModal() {
-    if (this.cheatCodeInput) this.cheatCodeInput.value = '';
+    if (this.cheatCodeInput) {
+      this.cheatCodeInput.blur();
+      this.cheatCodeInput.value = '';
+    }
     this.cheatModal?.close();
+    window.gameSceneScaler?.applySettled();
   }
 
   openCheatResultModal(success, message) {
+    if (this.cheatCodeInput && document.activeElement === this.cheatCodeInput) {
+      this.cheatCodeInput.blur();
+    }
     const lm = window.langManager;
     if (this.cheatResultPanel) {
       this.cheatResultPanel.classList.toggle('is-success', success);
@@ -4018,7 +4026,7 @@ class GameManager {
 }
 
 /* =============================================================================
- * GAME SCENE SCALER — full-app mobile landscape lock + dual-axis 1200x620 stage
+ * GAME SCENE SCALER — full-app mobile landscape lock + keyboard-safe viewport
  * ============================================================================= */
 
 class GameSceneScaler {
@@ -4028,6 +4036,11 @@ class GameSceneScaler {
     this.scene = document.getElementById('office-scene');
     this.gameScreen = document.getElementById('game-screen');
     this.hud = this.gameScreen?.querySelector('.hud') || null;
+    this.kbdBar = document.getElementById('mobile-kbd-bar');
+    this.kbdBarLabel = document.getElementById('mobile-kbd-bar-label');
+    this.kbdBarText = document.getElementById('mobile-kbd-bar-text');
+    this.kbdBarClear = document.getElementById('mobile-kbd-bar-clear');
+    this.kbdBarDone = document.getElementById('mobile-kbd-bar-done');
 
     this.designWidth = 1200; // px — matches desktop #app max width & sprite layout
     this.designHeight = 620; // px — fixed internal scene stage height
@@ -4035,6 +4048,11 @@ class GameSceneScaler {
     this.isMobileViewport = false;
     this.appWidth = window.innerWidth;
     this.appHeight = window.innerHeight;
+    this._baseVw = window.innerWidth;
+    this._baseVh = window.innerHeight;
+    this._lastPortrait = null;
+    this._activeInput = null;
+    this._blurTimer = null;
     this._settleTimers = [];
 
     this._onResize = this._onResize.bind(this);
@@ -4042,6 +4060,10 @@ class GameSceneScaler {
 
     window.addEventListener('resize', this._scheduleApply);
     window.addEventListener('orientationchange', () => {
+      // Real hardware orientation change: allow orientation lock to re-evaluate
+      this._lastPortrait = null;
+      this._baseVw = 0;
+      this._baseVh = 0;
       this.applySettled();
     });
 
@@ -4055,8 +4077,96 @@ class GameSceneScaler {
       this._hudObserver.observe(this.hud);
     }
 
+    this._bindKeyboardBar();
+
     // Lock mobile landscape immediately on construction (cover / loading screen onward)
     this._onResize();
+  }
+
+  _bindKeyboardBar() {
+    document.addEventListener('focusin', (e) => {
+      const target = e.target;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        if (this._blurTimer) {
+          clearTimeout(this._blurTimer);
+          this._blurTimer = null;
+        }
+        this._activeInput = target;
+        this._syncKeyboardBar();
+        this.applySettled();
+      }
+    });
+
+    document.addEventListener('focusout', (e) => {
+      if (e.target === this._activeInput) {
+        if (this._blurTimer) clearTimeout(this._blurTimer);
+        this._blurTimer = setTimeout(() => {
+          this._blurTimer = null;
+          const active = document.activeElement;
+          if (!active || (active.tagName !== 'INPUT' && active.tagName !== 'TEXTAREA')) {
+            this._activeInput = null;
+            this._syncKeyboardBar();
+            this.applySettled();
+          }
+        }, 80);
+      }
+    });
+
+    const onInputUpdate = (e) => {
+      if (e.target === this._activeInput) {
+        this._syncKeyboardBar();
+      }
+    };
+    document.addEventListener('input', onInputUpdate);
+    document.addEventListener('compositionupdate', onInputUpdate);
+    document.addEventListener('compositionend', onInputUpdate);
+
+    this.kbdBarClear?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (!this._activeInput) return;
+      this._activeInput.value = '';
+      this._activeInput.dispatchEvent(new Event('input', { bubbles: true }));
+      this._syncKeyboardBar();
+    });
+
+    this.kbdBarDone?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (!this._activeInput) return;
+      const target = this._activeInput;
+      target.blur();
+      if (target.id === 'cheat-code-input') {
+        document.getElementById('cheat-confirm-btn')?.click();
+      }
+    });
+  }
+
+  _syncKeyboardBar() {
+    if (!this.kbdBar) return;
+    const isKbdOpen = document.body.classList.contains('is-mobile-kbd-open');
+    const isKbdLandscape = document.body.classList.contains('is-mobile-kbd-landscape');
+    const input = this._activeInput;
+
+    // Show floating live preview bar in physical landscape for #player-name-input (cheat modal morphs itself into a single-row bar)
+    const shouldShow = Boolean(
+      isKbdOpen &&
+      isKbdLandscape &&
+      input &&
+      input.id === 'player-name-input'
+    );
+
+    this.kbdBar.hidden = !shouldShow;
+    if (!shouldShow) return;
+
+    if (this.kbdBarLabel) {
+      const lm = window.langManager;
+      this.kbdBarLabel.textContent = lm ? lm.get('playerNameLabel') : '玩家名稱';
+    }
+    if (this.kbdBarText) {
+      const val = input.value || '';
+      const placeholder = input.getAttribute('placeholder') || '';
+      this.kbdBarText.textContent = val || placeholder;
+      this.kbdBarText.classList.toggle('is-placeholder', !val);
+    }
   }
 
   tryLockOrientation() {
@@ -4099,19 +4209,46 @@ class GameSceneScaler {
     const vTop = Math.round(vv ? vv.offsetTop : 0);
     const vLeft = Math.round(vv ? vv.offsetLeft : 0);
 
+    const activeEl = document.activeElement;
+    const isInputFocused = Boolean(
+      activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')
+    );
+    if (isInputFocused) {
+      this._activeInput = activeEl;
+    }
+
+    // Freeze physical orientation while a text input is focused so soft keyboard height shrink NEVER flips portrait -> landscape
+    const widthSwapped = this._baseVw > 0 && Math.abs(vw - this._baseVw) > 80;
+    if (!isInputFocused || widthSwapped || this._lastPortrait === null) {
+      this._baseVw = vw;
+      this._baseVh = vh;
+      this._lastPortrait = vh > vw;
+    } else if (vh > this._baseVh) {
+      // Keyboard closed while input remained focused
+      this._baseVh = vh;
+    }
+
+    const baseVw = Math.max(1, this._baseVw);
+    const baseVh = Math.max(1, this._baseVh);
+    const isPortrait = this._lastPortrait;
+
     const isCoarsePointer =
       window.matchMedia('(pointer: coarse), (any-pointer: coarse)').matches ||
-      ((('ontouchstart' in window) || (navigator.maxTouchPoints > 0)) && Math.min(vw, vh) <= 640);
-    const isPortrait = vh > vw;
-    const isMobilePortrait = isCoarsePointer && isPortrait && vw <= 640;
-    const isMobileLandscape = !isPortrait && (vh <= 540 || (isCoarsePointer && vw <= 1024));
+      ((('ontouchstart' in window) || (navigator.maxTouchPoints > 0)) && Math.min(baseVw, baseVh) <= 640);
+    const isMobilePortrait = isCoarsePointer && isPortrait && baseVw <= 640;
+    const isMobileLandscape = !isPortrait && (baseVh <= 540 || (isCoarsePointer && baseVw <= 1024));
     const isMobileMode = isMobilePortrait || isMobileLandscape;
 
     this.isMobileViewport = isMobileMode;
 
-    // Logical app dimensions (swapped when mobile portrait is locked to 90deg landscape)
-    const appW = isMobilePortrait ? vh : vw;
-    const appH = isMobilePortrait ? vw : vh;
+    // Detect soft keyboard open (shrunk visualViewport OR active input in mobile landscape)
+    const heightShrunk = vh < baseVh * 0.84;
+    const isKeyboardOpen = isMobileMode && isInputFocused && (heightShrunk || isMobileLandscape);
+    const isKeyboardLandscape = isMobileLandscape && isKeyboardOpen;
+
+    // Keep #app locked to un-shrunk base logical landscape dimensions so background never squishes when keyboard opens
+    const appW = isMobilePortrait ? baseVh : baseVw;
+    const appH = isMobilePortrait ? baseVw : baseVh;
     this.appWidth = appW;
     this.appHeight = appH;
 
@@ -4126,6 +4263,10 @@ class GameSceneScaler {
     // Always lock mobile landscape across ALL screens (cover, loading/start, game, endings, replay)
     document.body.classList.toggle('is-mobile-landscape', isMobileMode);
     document.body.classList.toggle('is-mobile-landscape-rot', isMobilePortrait);
+    document.body.classList.toggle('is-mobile-kbd-open', isKeyboardOpen);
+    document.body.classList.toggle('is-mobile-kbd-landscape', isKeyboardLandscape);
+
+    this._syncKeyboardBar();
 
     const isGameActive = this.gameScreen.classList.contains('screen--active');
     const useCompactHud = isMobileMode || appW <= 900 || appH <= 660;
