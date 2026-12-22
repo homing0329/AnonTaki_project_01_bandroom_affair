@@ -141,6 +141,12 @@
   --duration-fast: 140ms;
   --duration-normal: 220ms;
   --duration-slow: 360ms;
+
+  /* Safe-area insets (remapped automatically when mobile portrait is rotated 90deg) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
 }
 
 /* =============================================================================
@@ -313,7 +319,7 @@ body.theme-light .ambient-glow {
    ========================================== */
 
 #cover-screen {
-  --cover-unit: min(1vw, 1.778vh);
+  --cover-unit: min(calc(var(--app-w, 100vw) / 100), calc(var(--app-h, 100vh) * 0.01778));
   position: fixed;
   inset: 0;
   z-index: 10;
@@ -362,14 +368,14 @@ body.theme-light .ambient-glow {
 
 .cover-screen__title-area {
   position: absolute;
-  top: max(clamp(12px, 4.5vh, 56px), env(safe-area-inset-top, 12px));
-  right: max(clamp(12px, 4vw, 72px), env(safe-area-inset-right, 12px));
+  top: max(clamp(10px, calc(var(--app-h, 100vh) * 0.045), 56px), var(--safe-top, 12px));
+  right: max(clamp(12px, calc(var(--app-w, 100vw) * 0.04), 72px), var(--safe-right, 12px));
   z-index: 2;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
   text-align: right;
-  max-width: 92vw;
+  max-width: 92%;
 }
 
 .cover-logo--ticket {
@@ -560,8 +566,8 @@ body.theme-light .ambient-glow {
 
 .cover-screen__btn-area {
   position: absolute;
-  bottom: max(clamp(16px, 6vh, 84px), env(safe-area-inset-bottom, 16px));
-  right: max(clamp(16px, 4.5vw, 84px), env(safe-area-inset-right, 16px));
+  bottom: max(clamp(12px, calc(var(--app-h, 100vh) * 0.06), 84px), var(--safe-bottom, 16px));
+  right: max(clamp(12px, calc(var(--app-w, 100vw) * 0.045), 84px), var(--safe-right, 16px));
   z-index: 2;
 }
 
@@ -4127,10 +4133,10 @@ body:has(#end-screen.screen--active) .floating-dock--left {
 
 .ending-story__line {
   position: absolute;
-  max-width: min(520px, 86vw);
+  max-width: min(520px, 86%);
   padding: 4px 6px;
   font-family: var(--font-ui);
-  font-size: clamp(1.1rem, 2.05vw, 1.55rem);
+  font-size: clamp(0.95rem, calc(var(--app-w, 100vw) * 0.0205), 1.55rem);
   font-weight: 800;
   line-height: 1.65;
   letter-spacing: 0.05em;
@@ -4154,13 +4160,13 @@ body:has(#end-screen.screen--active) .floating-dock--left {
 }
 
 .ending-story__line--tl {
-  top: clamp(22px, 6.5vh, 68px);
-  left: clamp(20px, 4.5vw, 64px);
+  top: clamp(18px, calc(var(--app-h, 100vh) * 0.065), 68px);
+  left: clamp(18px, calc(var(--app-w, 100vw) * 0.045), 64px);
 }
 
 .ending-story__line--mr {
   top: 48%;
-  right: clamp(20px, 4.5vw, 64px);
+  right: clamp(18px, calc(var(--app-w, 100vw) * 0.045), 64px);
   transform: translateY(calc(-50% + 12px));
 }
 
@@ -4169,8 +4175,8 @@ body:has(#end-screen.screen--active) .floating-dock--left {
 }
 
 .ending-story__line--bl {
-  bottom: clamp(28px, 7.5vh, 80px);
-  left: clamp(20px, 4.5vw, 64px);
+  bottom: clamp(20px, calc(var(--app-h, 100vh) * 0.075), 80px);
+  left: clamp(18px, calc(var(--app-w, 100vw) * 0.045), 64px);
 }
 
 @media (max-width: 600px) {
@@ -4804,272 +4810,6 @@ img {
   pointer-events: none;
 }
 
-/* Mobile Compact HUD Inline Actions (Hidden on Desktop) */
-.hud__actions {
-  display: none;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.hud__action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: var(--radius-xs);
-  border: 2px solid var(--color-panel-border);
-  background: var(--color-card-subtle);
-  color: var(--color-text-bright);
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: transform 0.12s var(--ease-bounce), background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.hud__action-btn[hidden] {
-  display: none !important;
-}
-
-.hud__action-btn:active {
-  transform: scale(0.9);
-}
-
-.hud__action-btn--rotate.is-rotated {
-  background: rgba(255, 107, 157, 0.3);
-  border-color: var(--color-primary);
-  color: #ffe38e;
-}
-
-.hud__action-btn--exit {
-  color: #ff859d;
-}
-
-body.theme-light .hud__action-btn {
-  background: #ffffff;
-  color: var(--color-text-bright);
-  box-shadow: 0 2px 0 #e5adc1;
-}
-
-body.theme-light .hud__action-btn--rotate.is-rotated {
-  background: #ffe0ec;
-  border-color: #d9346d;
-  color: #d9346d;
-}
-
-body.theme-light .hud__action-btn--exit {
-  color: #d91b42;
-}
-
-/* =============================================================================
-   MOBILE GAME STAGE: DUAL-AXIS CONTAIN + 2A AUTO-ROTATE + OVERLAY COMPACT HUD
-   ============================================================================= */
-
-/* Lock viewport scroll while playing in mobile fullscreen/rotated/overlay mode */
-html:has(body.is-mobile-game-overlay-hud),
-body.is-mobile-game-overlay-hud,
-html:has(body.is-mobile-game-rotated),
-body.is-mobile-game-rotated,
-html:has(body.is-mobile-game-portrait),
-body.is-mobile-game-portrait {
-  overflow: hidden !important;
-  height: 100dvh;
-  padding: 0 !important;
-}
-
-/* Hide side floating docks during mobile gameplay so characters are never obscured */
-body.is-mobile-game-compact .floating-dock--left,
-body.is-mobile-game-compact .floating-dock--right {
-  display: none !important;
-}
-
-/* Compact HUD styling (mobile landscape, rotated landscape, portrait, and tight viewports) */
-body.is-mobile-game-compact #game-screen .hud {
-  padding: 5px 8px;
-  gap: 5px;
-  margin-bottom: 6px;
-  border-width: 2px;
-  border-radius: var(--radius-md);
-  justify-content: space-between;
-  flex-wrap: nowrap;
-}
-
-body.is-mobile-game-compact #game-screen .hud__item {
-  padding: 3px 7px;
-  gap: 5px;
-  border-width: 1.5px;
-  border-radius: var(--radius-xs);
-  min-width: 0;
-}
-
-body.is-mobile-game-compact #game-screen .hud__meta {
-  gap: 0;
-}
-
-body.is-mobile-game-compact #game-screen .hud__label {
-  display: none;
-}
-
-body.is-mobile-game-compact #game-screen .hud__icon {
-  width: 12px;
-  height: 12px;
-}
-
-body.is-mobile-game-compact #game-screen .hud__value {
-  font-size: 0.96rem;
-}
-
-body.is-mobile-game-compact #hud-player-name {
-  font-size: 0.82rem;
-  max-width: 72px;
-}
-
-body.is-mobile-game-compact #game-screen .hud__cheat-badge {
-  padding: 2px 7px;
-  font-size: 0.65rem;
-  border-width: 1.5px;
-  white-space: nowrap;
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-body.is-mobile-game-compact #game-screen .hud__actions {
-  display: inline-flex;
-}
-
-body.is-mobile-game-compact .office-scene-viewport {
-  margin-bottom: 0;
-}
-
-/* Overlay HUD Mode (Mobile Landscape & 2A Auto-Rotated): Full viewport height for stage */
-body.is-mobile-game-overlay-hud #game-screen.screen--active {
-  position: fixed;
-  top: var(--vv-top, 0px);
-  left: var(--vv-left, 0px);
-  width: var(--vv-width, 100vw);
-  height: var(--vv-height, 100dvh);
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  transition: opacity 0.22s var(--ease-smooth);
-  padding:
-    max(4px, env(safe-area-inset-top, 4px))
-    max(6px, env(safe-area-inset-right, 6px))
-    max(4px, env(safe-area-inset-bottom, 4px))
-    max(6px, env(safe-area-inset-left, 6px));
-}
-
-body.is-mobile-game-overlay-hud #game-screen .hud {
-  position: absolute;
-  top: max(6px, env(safe-area-inset-top, 6px));
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(calc(100% - max(16px, env(safe-area-inset-left, 0px) + env(safe-area-inset-right, 0px) + 12px)), max(var(--stage-scaled-w, 780px), 520px), 780px);
-  z-index: 40;
-  margin-bottom: 0;
-  padding: 4px 8px;
-  gap: 5px;
-  background-color: rgba(98, 44, 72, 0.8);
-  box-shadow: 0 3px 0 rgba(49, 18, 35, 0.65), 0 6px 16px rgba(0, 0, 0, 0.28);
-  pointer-events: none;
-}
-
-body.theme-light.is-mobile-game-overlay-hud #game-screen .hud {
-  background-color: rgba(255, 243, 248, 0.86);
-  box-shadow: 0 3px 0 rgba(223, 161, 183, 0.78), 0 6px 16px rgba(150, 66, 94, 0.14);
-}
-
-body.is-mobile-game-overlay-hud #game-screen .hud__actions {
-  pointer-events: auto;
-}
-
-/* 2A Auto-Rotated Landscape Mode (Mobile Portrait -> Rotated 90deg Fullscreen Stage) */
-body.is-mobile-game-rotated #game-screen.screen--active {
-  position: fixed;
-  top: var(--vv-top, 0px);
-  left: var(--vv-left, 0px);
-  width: var(--vv-height, 100dvh);
-  height: var(--vv-width, 100vw);
-  transform-origin: top left;
-  transform: translateX(var(--vv-width, 100vw)) rotate(90deg);
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  transition: opacity 0.22s var(--ease-smooth);
-  padding:
-    max(4px, env(safe-area-inset-right, 4px))
-    max(6px, env(safe-area-inset-bottom, 6px))
-    max(4px, env(safe-area-inset-left, 4px))
-    max(6px, env(safe-area-inset-top, 6px));
-}
-
-body.is-mobile-game-rotated #game-screen .hud {
-  top: max(6px, env(safe-area-inset-right, 6px));
-  width: min(calc(100% - max(16px, env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px) + 12px)), max(var(--stage-scaled-w, 780px), 520px), 780px);
-}
-
-/* Rotate open in-game modals (Help / Exit) to match 2A rotated landscape view */
-body.is-mobile-game-rotated .modal[open] {
-  inset: auto;
-  top: 50%;
-  left: 50%;
-  margin: 0;
-  width: min(540px, calc(var(--vv-height, 100dvh) - 72px));
-  max-width: calc(var(--vv-height, 100dvh) - 72px);
-  max-height: none;
-  transform: translate(-50%, -50%) rotate(90deg);
-  transform-origin: center center;
-}
-
-body.is-mobile-game-rotated .modal[open] .panel--modal,
-body.is-mobile-game-rotated .modal[open] .panel--rules {
-  max-height: calc(var(--vv-width, 100vw) - 56px);
-  overflow-y: auto;
-  padding: 16px 18px;
-}
-
-/* Mobile Portrait Mode (when player manually toggles off 2A rotation) */
-body.is-mobile-game-portrait #game-screen.screen--active {
-  position: fixed;
-  top: var(--vv-top, 0px);
-  left: var(--vv-left, 0px);
-  width: var(--vv-width, 100vw);
-  height: var(--vv-height, 100dvh);
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  overflow: hidden;
-  padding:
-    max(8px, env(safe-area-inset-top, 8px))
-    max(6px, env(safe-area-inset-right, 6px))
-    max(8px, env(safe-area-inset-bottom, 8px))
-    max(6px, env(safe-area-inset-left, 6px));
-}
-
-body.is-mobile-game-portrait #game-screen .hud {
-  width: 100%;
-  margin-bottom: 0;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px;
-}
-
-body.is-mobile-game-portrait #hud-player-name {
-  max-width: 60px;
-}
-
 /* Game scene: dual-axis contain scaling handled by GameSceneScaler */
 
 @media (max-width: 960px) {
@@ -5347,6 +5087,359 @@ body.is-mobile-game-portrait #hud-player-name {
     margin-bottom: 10px;
     font-size: 0.8rem;
   }
+}
+
+/* =============================================================================
+   FULL-APP MOBILE LANDSCAPE LOCK (Cover -> Start/Loading -> Game -> Endings)
+   Unified styles for both physical landscape AND portrait rotated 90deg.
+   Placed AFTER @media queries so portrait (390px) & landscape (844px) match 100%.
+   ============================================================================= */
+
+body.is-mobile-landscape-rot {
+  --safe-top: env(safe-area-inset-right, 0px);
+  --safe-right: env(safe-area-inset-bottom, 0px);
+  --safe-bottom: env(safe-area-inset-left, 0px);
+  --safe-left: env(safe-area-inset-top, 0px);
+}
+
+html:has(body.is-mobile-landscape),
+body.is-mobile-landscape,
+html:has(body.is-mobile-game-overlay-hud),
+body.is-mobile-game-overlay-hud {
+  overflow: hidden !important;
+  height: 100dvh;
+  padding: 0 !important;
+}
+
+/* Full #app container locked to logical landscape dimensions */
+body.is-mobile-landscape #app {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: var(--vv-left, 0px);
+  width: var(--app-w, 100vw);
+  height: var(--app-h, 100dvh);
+  max-width: none;
+  margin: 0;
+  overflow: hidden;
+  transform: translateZ(0);
+  z-index: 1;
+}
+
+/* Rotate entire #app 90deg clockwise when mobile is held upright */
+body.is-mobile-landscape-rot #app {
+  transform-origin: top left;
+  transform: translateX(var(--app-h, 100vw)) rotate(90deg);
+}
+
+/* Floating Docks (Left: Language + Devil / Right: Help + Exit) — ALWAYS visible & properly positioned */
+body.is-mobile-landscape .floating-dock {
+  bottom: max(10px, var(--safe-bottom));
+  padding: 4px;
+  gap: 4px;
+  border-width: 2.5px;
+  border-radius: var(--radius-md);
+  z-index: 4500;
+}
+
+body.is-mobile-landscape .floating-dock--left {
+  left: max(8px, var(--safe-left));
+}
+
+body.is-mobile-landscape .floating-dock--right {
+  right: max(8px, var(--safe-right));
+}
+
+body.is-mobile-landscape .dock-pill-btn {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 0.72rem;
+}
+
+body.is-mobile-landscape .lang-toggle-btn {
+  width: 34px;
+  height: 34px;
+}
+
+body.is-mobile-landscape .lang-toggle-btn .dock-btn-icon,
+body.is-mobile-landscape .gameplay-exit-btn svg,
+body.is-mobile-landscape .dock-btn-icon {
+  width: 15px;
+  height: 15px;
+}
+
+body.is-mobile-landscape .horror-toggle-btn,
+body.is-mobile-landscape .gameplay-help-btn,
+body.is-mobile-landscape .gameplay-exit-btn {
+  width: 34px;
+}
+
+body.is-mobile-landscape .horror-toggle-btn__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+body.is-mobile-landscape .dock-divider {
+  width: 18px;
+  height: 1.5px;
+  margin: 1px 0;
+}
+
+/* Start / Name Entry + Loading Modal in Landscape */
+body.is-mobile-landscape #start-screen .name-modal-overlay {
+  padding: max(6px, var(--safe-top)) max(54px, var(--safe-right)) max(6px, var(--safe-bottom)) max(54px, var(--safe-left));
+}
+
+body.is-mobile-landscape .panel--start {
+  width: min(500px, 100%);
+  max-width: 500px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 14px 18px 16px;
+  border-radius: var(--radius-lg);
+}
+
+body.is-mobile-landscape .panel--start .pixel-ribbon-header {
+  margin-bottom: 4px;
+  padding: 2px 10px;
+  font-size: 0.68rem;
+}
+
+body.is-mobile-landscape .panel--start .title--hero {
+  font-size: clamp(1.15rem, calc(var(--app-w, 100vw) * 0.025), 1.55rem);
+  padding: 0 32px;
+  margin-bottom: 4px;
+}
+
+body.is-mobile-landscape .panel--start .subtitle {
+  font-size: 0.78rem;
+  margin-bottom: 10px;
+}
+
+body.is-mobile-landscape .panel--start .input-group {
+  margin-bottom: 10px;
+}
+
+body.is-mobile-landscape .panel--start .input--hero {
+  padding: 8px 12px 8px 36px;
+  font-size: 0.88rem;
+}
+
+body.is-mobile-landscape .panel--start .preload-container {
+  margin-bottom: 10px;
+}
+
+body.is-mobile-landscape .panel--start .button-row--start {
+  gap: 6px;
+}
+
+body.is-mobile-landscape .panel--start .btn--hero {
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 0.96rem;
+}
+
+body.is-mobile-landscape .panel--start .btn--bento {
+  min-height: 34px;
+  padding: 6px 8px;
+  font-size: 0.74rem;
+}
+
+body.is-mobile-landscape .name-modal-close-btn {
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+}
+
+/* Game Screen & Compact Overlay HUD */
+body.is-mobile-game-compact #game-screen .hud {
+  padding: 4px 10px;
+  gap: 6px;
+  margin-bottom: 6px;
+  border-width: 2px;
+  border-radius: var(--radius-md);
+  justify-content: center;
+  flex-wrap: nowrap;
+}
+
+body.is-mobile-game-compact #game-screen .hud__item {
+  padding: 3px 8px;
+  gap: 5px;
+  border-width: 1.5px;
+  border-radius: var(--radius-xs);
+  min-width: 0;
+}
+
+body.is-mobile-game-compact #game-screen .hud__meta {
+  gap: 0;
+}
+
+body.is-mobile-game-compact #game-screen .hud__label {
+  display: none;
+}
+
+body.is-mobile-game-compact #game-screen .hud__icon {
+  width: 12px;
+  height: 12px;
+}
+
+body.is-mobile-game-compact #game-screen .hud__value {
+  font-size: 0.96rem;
+}
+
+body.is-mobile-game-compact #hud-player-name {
+  font-size: 0.84rem;
+  max-width: 90px;
+}
+
+body.is-mobile-game-compact #game-screen .hud__cheat-badge {
+  padding: 2px 7px;
+  font-size: 0.66rem;
+  border-width: 1.5px;
+  white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.is-mobile-game-compact .office-scene-viewport {
+  margin-bottom: 0;
+}
+
+/* Overlay HUD Mode (Mobile Landscape + Rotated Portrait + Short Viewports) */
+body.is-mobile-game-overlay-hud #game-screen.screen--active {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: opacity 0.22s var(--ease-smooth);
+  padding:
+    max(4px, var(--safe-top))
+    max(6px, var(--safe-right))
+    max(4px, var(--safe-bottom))
+    max(6px, var(--safe-left));
+}
+
+body.is-mobile-game-overlay-hud #game-screen .hud {
+  position: absolute;
+  top: max(6px, var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100% - max(16px, var(--safe-left) + var(--safe-right) + 12px)), max(var(--stage-scaled-w, 720px), 460px), 760px);
+  z-index: 40;
+  margin-bottom: 0;
+  padding: 4px 10px;
+  gap: 6px;
+  justify-content: space-around;
+  background-color: rgba(98, 44, 72, 0.8);
+  box-shadow: 0 3px 0 rgba(49, 18, 35, 0.65), 0 6px 16px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+body.theme-light.is-mobile-game-overlay-hud #game-screen .hud {
+  background-color: rgba(255, 243, 248, 0.86);
+  box-shadow: 0 3px 0 rgba(223, 161, 183, 0.78), 0 6px 16px rgba(150, 66, 94, 0.14);
+}
+
+/* Ending Overlay & End Settlement Certificate in Mobile Landscape */
+body.is-mobile-landscape .ending-story__line {
+  max-width: min(480px, 84%);
+  font-size: clamp(0.95rem, calc(var(--app-w, 100vw) * 0.02), 1.35rem);
+  -webkit-text-stroke: 4.5px #ff5c9c;
+}
+
+body.is-mobile-landscape #end-screen.screen--active {
+  padding: max(8px, var(--safe-top)) max(54px, var(--safe-right)) max(8px, var(--safe-bottom)) max(54px, var(--safe-left));
+}
+
+body.is-mobile-landscape #end-screen .panel--end {
+  width: min(560px, 100%);
+  max-width: 560px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 14px 18px 16px;
+  border-radius: var(--radius-lg);
+}
+
+body.is-mobile-landscape .panel--end__header {
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+body.is-mobile-landscape .title--end-result {
+  font-size: 1.25rem;
+}
+
+body.is-mobile-landscape .end-rank-container {
+  margin-bottom: 6px;
+  gap: 4px;
+}
+
+body.is-mobile-landscape .end-rank-badge {
+  width: 56px;
+  height: 56px;
+  font-size: 1.75rem;
+}
+
+body.is-mobile-landscape .end-message {
+  font-size: 0.84rem;
+  margin-bottom: 10px;
+}
+
+body.is-mobile-landscape .end-stats {
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+body.is-mobile-landscape .end-stat-card {
+  padding: 7px 6px;
+}
+
+body.is-mobile-landscape .end-stat-card__value {
+  font-size: 1.05rem;
+}
+
+body.is-mobile-landscape .button-row--end {
+  gap: 8px;
+}
+
+body.is-mobile-landscape .button-row--end .btn {
+  padding: 8px 12px;
+  font-size: 0.84rem;
+  min-height: 38px;
+}
+
+/* All Top-Layer <dialog> Modals in Mobile Landscape & 90deg Rotated Mode */
+body.is-mobile-landscape .modal[open] {
+  width: min(560px, calc(var(--app-w, 100vw) - 64px));
+  max-width: calc(var(--app-w, 100vw) - 64px);
+}
+
+body.is-mobile-landscape .modal[open] .panel--modal,
+body.is-mobile-landscape .modal[open] .panel--rules,
+body.is-mobile-landscape .modal[open] .panel--credits,
+body.is-mobile-landscape .modal[open] .panel--leaderboard {
+  max-height: calc(var(--app-h, 100dvh) - 48px);
+  overflow-y: auto;
+  padding: 16px 18px;
+}
+
+body.is-mobile-landscape-rot .modal[open] {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  max-height: none;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
 }
 
 /* =============================================================================
@@ -5711,8 +5804,8 @@ body.is-horror-mode .ending-overlay.is-horror-fade-in .ending-overlay__image {
 .horror-noise-canvas {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   z-index: 999999 !important;
   pointer-events: none !important;
   image-rendering: pixelated;

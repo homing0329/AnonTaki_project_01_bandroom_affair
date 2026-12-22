@@ -8,9 +8,27 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&family=M+PLUS+Rounded+1c:wght@700;800;900&family=Pixelify+Sans:wght@600;700&family=Silkscreen:wght@400&display=swap">
-  <link rel="stylesheet" href="style.css?v=6.5">
+  <link rel="stylesheet" href="style.css?v=6.6">
 </head>
 <body class="theme-light">
+  <script>
+    (function () {
+      var vv = window.visualViewport;
+      var vw = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
+      var vh = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
+      var coarse = (window.matchMedia && window.matchMedia('(pointer: coarse), (any-pointer: coarse)').matches) ||
+        ((('ontouchstart' in window) || (navigator.maxTouchPoints > 0)) && Math.min(vw, vh) <= 640);
+      var mobilePortrait = coarse && vh > vw && vw <= 640;
+      var mobileLandscape = !(vh > vw) && (vh <= 540 || (coarse && vw <= 1024));
+      var root = document.documentElement.style;
+      root.setProperty('--vv-width', vw + 'px');
+      root.setProperty('--vv-height', vh + 'px');
+      root.setProperty('--app-w', (mobilePortrait ? vh : vw) + 'px');
+      root.setProperty('--app-h', (mobilePortrait ? vw : vh) + 'px');
+      if (mobilePortrait || mobileLandscape) document.body.classList.add('is-mobile-landscape');
+      if (mobilePortrait) document.body.classList.add('is-mobile-landscape-rot');
+    })();
+  </script>
   <div id="app">
     <!-- Ambient Atmospheric Glow Layers -->
     <div class="ambient-glow ambient-glow--primary" aria-hidden="true"></div>
@@ -279,63 +297,6 @@
         </div>
 
         <div id="hud-cheat-badge" class="hud__cheat-badge" hidden></div>
-
-        <!-- Mobile Compact HUD Inline Actions (Hidden on Desktop) -->
-        <div class="hud__actions" aria-label="遊戲控制" data-i18n-aria="dockMissionLabel">
-          <button
-            id="hud-rotate-btn"
-            class="hud__action-btn hud__action-btn--rotate"
-            type="button"
-            aria-label="切換橫向 / 直向顯示"
-            title="切換橫向 / 直向顯示"
-            data-i18n-title="toggleRotateBtn"
-            data-i18n-aria="toggleRotateBtn"
-            hidden
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
-              <rect x="2" y="4" width="8" height="10" rx="1"/>
-              <path d="M12.5 3.5A4.5 4.5 0 0 1 14 7"/>
-              <polyline points="11.5 2 12.5 4 14.5 3"/>
-            </svg>
-          </button>
-          <button
-            id="hud-help-btn"
-            class="hud__action-btn hud__action-btn--help"
-            type="button"
-            aria-label="遊戲玩法說明"
-            title="遊戲玩法說明"
-            data-i18n-title="rulesTitle"
-            data-i18n-aria="rulesTitle"
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">
-              <rect x="4" y="1" width="8" height="3"/>
-              <rect x="3" y="3" width="3" height="3"/>
-              <rect x="10" y="3" width="3" height="5"/>
-              <rect x="7" y="7" width="5" height="2"/>
-              <rect x="6" y="8" width="3" height="3"/>
-              <rect x="6" y="12" width="3" height="3"/>
-            </svg>
-          </button>
-          <button
-            id="hud-exit-btn"
-            class="hud__action-btn hud__action-btn--exit"
-            type="button"
-            aria-label="離開遊戲"
-            title="離開遊戲"
-            data-i18n-title="exitGameBtn"
-            data-i18n-aria="exitGameBtn"
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">
-              <rect x="1" y="1" width="6" height="3"/>
-              <rect x="1" y="1" width="3" height="14"/>
-              <rect x="1" y="12" width="6" height="3"/>
-              <rect x="7" y="6.5" width="5" height="3"/>
-              <rect x="10" y="3" width="2" height="10"/>
-              <rect x="12" y="5" width="2" height="6"/>
-              <rect x="14" y="6.5" width="2" height="3"/>
-            </svg>
-          </button>
-        </div>
       </header>
 
       <div id="office-scene-viewport" class="office-scene-viewport">
@@ -951,6 +912,6 @@
     <canvas id="horror-noise-canvas" class="horror-noise-canvas" hidden aria-hidden="true"></canvas>
   </div>
 
-  <script src="game.js?v=5.9"></script>
+  <script src="game.js?v=6.0"></script>
 </body>
 </html>

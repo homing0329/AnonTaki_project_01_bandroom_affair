@@ -1303,7 +1303,7 @@ class ScorePopupManager {
     floatEl.style.setProperty('--fly-scale', flyScale.toFixed(3));
     floatEl.style.setProperty(
       '--fly-rotate',
-      document.body.classList.contains('is-mobile-game-rotated') ? '90deg' : '0deg'
+      document.body.classList.contains('is-mobile-landscape-rot') ? '90deg' : '0deg'
     );
 
     document.body.appendChild(floatEl);
@@ -2081,14 +2081,21 @@ class EndPanelController {
 
     const onPointerMove = (e) => {
       if (!this.isDragging) return;
-      const deltaX = e.clientX - this.startX;
-      const deltaY = e.clientY - this.startY;
+      const isRotated = document.body.classList.contains('is-mobile-landscape-rot');
+      const rawDx = e.clientX - this.startX;
+      const rawDy = e.clientY - this.startY;
+      const deltaX = isRotated ? rawDy : rawDx;
+      const deltaY = isRotated ? -rawDx : rawDy;
       this.dragDistance = Math.hypot(deltaX, deltaY);
 
-      // Clamp within viewport
+      // Clamp within logical viewport
       const rect = this.panel.getBoundingClientRect();
-      const maxOffsetX = Math.max(20, (window.innerWidth - rect.width) / 2 + rect.width * 0.35);
-      const maxOffsetY = Math.max(20, (window.innerHeight - rect.height) / 2 + rect.height * 0.35);
+      const panelW = isRotated ? rect.height : rect.width;
+      const panelH = isRotated ? rect.width : rect.height;
+      const appW = window.gameSceneScaler?.appWidth || window.innerWidth;
+      const appH = window.gameSceneScaler?.appHeight || window.innerHeight;
+      const maxOffsetX = Math.max(20, (appW - panelW) / 2 + panelW * 0.35);
+      const maxOffsetY = Math.max(20, (appH - panelH) / 2 + panelH * 0.35);
 
       let nextX = this.initialX + deltaX;
       let nextY = this.initialY + deltaY;
@@ -3082,8 +3089,12 @@ class GameManager {
   _bindEvents() {
     // Cover screen → show name entry modal
     document.getElementById('cover-start-btn')?.addEventListener('click', () => {
+      window.gameSceneScaler?.tryLockOrientation();
       this.ui.showScreen('start');
-      this.ui.playerNameInput?.focus();
+      // Avoid auto-popping virtual keyboard on mobile touch devices
+      if (!window.gameSceneScaler?.isMobileViewport) {
+        this.ui.playerNameInput?.focus();
+      }
     });
 
     // Name modal close → smooth fade out back to cover
@@ -3126,14 +3137,18 @@ class GameManager {
         this.ui.closeCreditsQrZoom();
       }
     });
-    const handleHelpClick = (e) => {
+    document.getElementById('gameplay-help-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (this.gamePhase === 'playing') {
         this._pauseGame('rules');
       }
       this.ui.openRules();
-    };
-    const handleExitClick = (e) => {
+    });
+    document.getElementById('close-rules-btn')?.addEventListener('click', () => this.ui.closeRules());
+    this.ui.rulesModal?.addEventListener('close', () => {
+      this._resumeGame('rules');
+    });
+    document.getElementById('gameplay-exit-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (this.gamePhase === 'playing') {
         this._pauseGame('exit');
@@ -3141,19 +3156,6 @@ class GameManager {
         return;
       }
       this.returnToMenu();
-    };
-
-    document.getElementById('gameplay-help-btn')?.addEventListener('click', handleHelpClick);
-    document.getElementById('hud-help-btn')?.addEventListener('click', handleHelpClick);
-    document.getElementById('close-rules-btn')?.addEventListener('click', () => this.ui.closeRules());
-    this.ui.rulesModal?.addEventListener('close', () => {
-      this._resumeGame('rules');
-    });
-    document.getElementById('gameplay-exit-btn')?.addEventListener('click', handleExitClick);
-    document.getElementById('hud-exit-btn')?.addEventListener('click', handleExitClick);
-    document.getElementById('hud-rotate-btn')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      window.gameSceneScaler?.togglePortraitRotation();
     });
     document.getElementById('exit-cancel-btn')?.addEventListener('click', () => {
       this.ui.closeExitConfirm();
@@ -3497,6 +3499,14 @@ class GameManager {
   startGame() {
     if (!this.preloader?.isDone) return;
     const sessionId = ++this._startSessionId;
+    // Dismiss any mobile virtual keyboard & reset scroll so 1st play and replay have identical viewports
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    window.scrollTo(0, 0);
+    document.body.classList.remove('is-viewing-end-bg');
+    window.gameSceneScaler?.tryLockOrientation();
+
     this.playerName = this.ui.getPlayerNameInput();
     this._activeKissPointerId = null;
     this._pauseReasons.clear();
@@ -3540,8 +3550,8 @@ class GameManager {
       if (sessionId !== this._startSessionId || this.gamePhase !== 'playing') return;
       this.ui.hideEndingOverlay();
       this.ui.showScreen('game');
-      window.gameSceneScaler?.apply();
-      requestAnimationFrame(() => window.gameSceneScaler?.apply());
+      window.scrollTo(0, 0);
+      window.gameSceneScaler?.applySettled();
       this.ui.setKissButtonEnabled(true);
 
       this.timerSystem = new TimerSystem(
@@ -4008,31 +4018,31 @@ class GameManager {
 }
 
 /* =============================================================================
- * GAME SCENE SCALER — dual-axis 1200x620 contain scaling + mobile 2A auto-rotate
+ * GAME SCENE SCALER — full-app mobile landscape lock + dual-axis 1200x620 stage
  * ============================================================================= */
 
 class GameSceneScaler {
   constructor() {
+    this.app = document.getElementById('app');
     this.viewport = document.getElementById('office-scene-viewport');
     this.scene = document.getElementById('office-scene');
     this.gameScreen = document.getElementById('game-screen');
     this.hud = this.gameScreen?.querySelector('.hud') || null;
-    this.rotateBtn = document.getElementById('hud-rotate-btn');
-    this.endingOverlay = document.getElementById('ending-overlay');
 
     this.designWidth = 1200; // px — matches desktop #app max width & sprite layout
     this.designHeight = 620; // px — fixed internal scene stage height
     this.currentScale = 1;
-    this.preferPortrait = false; // false => auto-rotate mobile portrait into landscape (2A)
+    this.isMobileViewport = false;
+    this.appWidth = window.innerWidth;
+    this.appHeight = window.innerHeight;
+    this._settleTimers = [];
 
     this._onResize = this._onResize.bind(this);
     this._scheduleApply = this._scheduleApply.bind(this);
 
     window.addEventListener('resize', this._scheduleApply);
     window.addEventListener('orientationchange', () => {
-      this._onResize();
-      setTimeout(this._onResize, 120);
-      setTimeout(this._onResize, 360);
+      this.applySettled();
     });
 
     if (window.visualViewport) {
@@ -4044,6 +4054,19 @@ class GameSceneScaler {
       this._hudObserver = new ResizeObserver(this._scheduleApply);
       this._hudObserver.observe(this.hud);
     }
+
+    // Lock mobile landscape immediately on construction (cover / loading screen onward)
+    this._onResize();
+  }
+
+  tryLockOrientation() {
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch (err) {
+      // Ignore on unsupported browsers (e.g. iOS Safari)
+    }
   }
 
   _scheduleApply() {
@@ -4054,22 +4077,17 @@ class GameSceneScaler {
     });
   }
 
-  togglePortraitRotation() {
-    this.preferPortrait = !this.preferPortrait;
-    this._onResize();
-  }
-
   apply() {
     this._onResize();
   }
 
-  _clearMobileClasses() {
-    document.body.classList.remove(
-      'is-mobile-game-rotated',
-      'is-mobile-game-compact',
-      'is-mobile-game-overlay-hud',
-      'is-mobile-game-portrait'
-    );
+  applySettled() {
+    this._settleTimers.forEach((id) => clearTimeout(id));
+    this._settleTimers = [];
+    this._onResize();
+    requestAnimationFrame(() => this._onResize());
+    this._settleTimers.push(setTimeout(() => this._onResize(), 120));
+    this._settleTimers.push(setTimeout(() => this._onResize(), 340));
   }
 
   _onResize() {
@@ -4081,73 +4099,69 @@ class GameSceneScaler {
     const vTop = Math.round(vv ? vv.offsetTop : 0);
     const vLeft = Math.round(vv ? vv.offsetLeft : 0);
 
-    const rootStyle = document.documentElement.style;
-    rootStyle.setProperty('--vv-width', `${vw}px`);
-    rootStyle.setProperty('--vv-height', `${vh}px`);
-    rootStyle.setProperty('--vv-top', `${vTop}px`);
-    rootStyle.setProperty('--vv-left', `${vLeft}px`);
-
-    const isGameActive = this.gameScreen.classList.contains('screen--active');
-    const isEndingVisible = Boolean(this.endingOverlay && !this.endingOverlay.hidden);
-
-    if (!isGameActive || isEndingVisible) {
-      this._clearMobileClasses();
-      return;
-    }
-
     const isCoarsePointer =
       window.matchMedia('(pointer: coarse), (any-pointer: coarse)').matches ||
       ((('ontouchstart' in window) || (navigator.maxTouchPoints > 0)) && Math.min(vw, vh) <= 640);
     const isPortrait = vh > vw;
     const isMobilePortrait = isCoarsePointer && isPortrait && vw <= 640;
     const isMobileLandscape = !isPortrait && (vh <= 540 || (isCoarsePointer && vw <= 1024));
+    const isMobileMode = isMobilePortrait || isMobileLandscape;
 
-    const useRotatedLandscape = isMobilePortrait && !this.preferPortrait;
-    const usePortraitStage = isMobilePortrait && this.preferPortrait;
-    const useCompactHud = useRotatedLandscape || isMobileLandscape || isMobilePortrait || vw <= 900 || vh <= 660;
-    const useOverlayHud = useRotatedLandscape || isMobileLandscape || vh <= 520;
+    this.isMobileViewport = isMobileMode;
 
-    document.body.classList.toggle('is-mobile-game-rotated', useRotatedLandscape);
-    document.body.classList.toggle('is-mobile-game-compact', useCompactHud);
-    document.body.classList.toggle('is-mobile-game-overlay-hud', useOverlayHud);
-    document.body.classList.toggle('is-mobile-game-portrait', usePortraitStage);
+    // Logical app dimensions (swapped when mobile portrait is locked to 90deg landscape)
+    const appW = isMobilePortrait ? vh : vw;
+    const appH = isMobilePortrait ? vw : vh;
+    this.appWidth = appW;
+    this.appHeight = appH;
 
-    if (this.rotateBtn) {
-      this.rotateBtn.hidden = !isMobilePortrait;
-      this.rotateBtn.setAttribute('aria-pressed', String(useRotatedLandscape));
-      this.rotateBtn.classList.toggle('is-rotated', useRotatedLandscape);
-    }
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--vv-width', `${vw}px`);
+    rootStyle.setProperty('--vv-height', `${vh}px`);
+    rootStyle.setProperty('--vv-top', `${vTop}px`);
+    rootStyle.setProperty('--vv-left', `${vLeft}px`);
+    rootStyle.setProperty('--app-w', `${appW}px`);
+    rootStyle.setProperty('--app-h', `${appH}px`);
 
-    // Measure stage available space after CSS classes take effect
+    // Always lock mobile landscape across ALL screens (cover, loading/start, game, endings, replay)
+    document.body.classList.toggle('is-mobile-landscape', isMobileMode);
+    document.body.classList.toggle('is-mobile-landscape-rot', isMobilePortrait);
+
+    const isGameActive = this.gameScreen.classList.contains('screen--active');
+    const useCompactHud = isMobileMode || appW <= 900 || appH <= 660;
+    const useOverlayHud = isMobileMode || appH <= 520;
+
+    document.body.classList.toggle('is-mobile-game-compact', isGameActive && useCompactHud);
+    document.body.classList.toggle('is-mobile-game-overlay-hud', isGameActive && useOverlayHud);
+
+    // Deterministic stage sizing (pre-sized even before entering game screen so 1st play & replay match 100%)
     const isHorror = document.body.classList.contains('is-horror-mode');
     let availW;
     let availH;
 
-    if (useRotatedLandscape) {
+    if (useOverlayHud) {
       const gsStyle = window.getComputedStyle(this.gameScreen);
-      const padX = (parseFloat(gsStyle.paddingLeft) || 0) + (parseFloat(gsStyle.paddingRight) || 0);
-      const padY = (parseFloat(gsStyle.paddingTop) || 0) + (parseFloat(gsStyle.paddingBottom) || 0);
-      // Width & height are swapped in the 90deg rotated stage
-      availW = Math.max(120, vh - padX);
-      availH = Math.max(120, vw - padY);
+      const padX = isGameActive
+        ? (parseFloat(gsStyle.paddingLeft) || 0) + (parseFloat(gsStyle.paddingRight) || 0)
+        : 12;
+      const padY = isGameActive
+        ? (parseFloat(gsStyle.paddingTop) || 0) + (parseFloat(gsStyle.paddingBottom) || 0)
+        : 8;
+      availW = Math.max(120, appW - padX);
+      availH = Math.max(120, appH - padY);
     } else {
       const bodyStyle = window.getComputedStyle(document.body);
       const bodyPadX = (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
       const bodyPadY = (parseFloat(bodyStyle.paddingTop) || 0) + (parseFloat(bodyStyle.paddingBottom) || 0);
-      const gsStyle = window.getComputedStyle(this.gameScreen);
-      const gsPadX = (parseFloat(gsStyle.paddingLeft) || 0) + (parseFloat(gsStyle.paddingRight) || 0);
-      const gsPadY = (parseFloat(gsStyle.paddingTop) || 0) + (parseFloat(gsStyle.paddingBottom) || 0);
+      availW = Math.max(120, Math.min(this.designWidth, appW - bodyPadX));
+      availH = Math.max(120, appH - bodyPadY);
 
-      availW = Math.max(120, Math.min(this.designWidth, vw - bodyPadX - gsPadX));
-      availH = Math.max(120, vh - bodyPadY - gsPadY);
-    }
-
-    // Reserve HUD height only when HUD is in normal flow (not overlay & not horror mode)
-    if (!useOverlayHud && !isHorror && this.hud) {
-      const hudStyle = window.getComputedStyle(this.hud);
-      const hudMargin = (parseFloat(hudStyle.marginTop) || 0) + (parseFloat(hudStyle.marginBottom) || 0);
-      const hudHeight = Math.ceil(this.hud.offsetHeight + hudMargin);
-      availH = Math.max(120, availH - hudHeight);
+      if (isGameActive && !isHorror && this.hud) {
+        const hudStyle = window.getComputedStyle(this.hud);
+        const hudMargin = (parseFloat(hudStyle.marginTop) || 0) + (parseFloat(hudStyle.marginBottom) || 0);
+        const hudHeight = Math.ceil(this.hud.offsetHeight + hudMargin);
+        availH = Math.max(120, availH - hudHeight);
+      }
     }
 
     const scale = Math.max(0.15, Math.min(1, availW / this.designWidth, availH / this.designHeight));
