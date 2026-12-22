@@ -1,0 +1,6 @@
+.DS_Store
+Pics_raw_backup/
+*.rtf
+.agents/
+build_style.py
+simulation_result/

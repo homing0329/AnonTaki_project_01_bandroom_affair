@@ -10,6 +10,7 @@
 const GAME_CONFIG = {
   gameDuration: 90,
   goodEndMinScore: 800,
+  horrorEndMinScore: 4000,
 
   bossStates: {
     IDLE: 'IDLE',
@@ -42,6 +43,7 @@ const GAME_CONFIG = {
   coupleTiming: {
     argueFrameMin: 600,
     argueFrameMax: 1800,
+    argueAfterAltKissMinMs: 1000,
   },
 
   kissCycleDuration: 1000,
@@ -59,9 +61,35 @@ const GAME_CONFIG = {
 
   caught: {
     triggerDurationMs: 3000,
-    sadFrameDurationMs: 700,
+    sadFrameDurationMs: 300,
     sadSequenceDurationMs: 5000,
     endingOverlayMs: 7000,
+  },
+
+  endingSequence: {
+    imageIntroMs: 3000,
+    lineIntervalMs: 2500,
+    clickGuardMs: 350,
+    stepCooldownMs: 220,
+  },
+
+  horror: {
+    introStage1DurationMs: 2000,
+    introStage2DurationMs: 2000,
+    blackoutDurationMs: 3000,
+    cgDisplayDurationMs: 4600,
+    entryClickGuardMs: 380,
+    stepClickCooldownMs: 180,
+    dialogues: [
+      '你覺得這樣很好玩？',
+      '不惜使用作弊碼、不惜一切的手段',
+      '不惜玩弄我們的感情',
+      '看著我們永無止境的親熱',
+      '就只是為了你的遊戲分數？',
+      '你覺得這樣很好玩？',
+      '你覺得這樣很好玩？',
+      '你覺得這樣很好玩？',
+    ],
   },
 
   leaderboardKey: 'officeAffairLeaderboard',
@@ -72,7 +100,8 @@ const GAME_CONFIG = {
   characterAssets: {
     A: {
       frames: ['Pics/A01.webp', 'Pics/A02.webp', 'Pics/A03.webp'],
-      frameDurationMs: 700,
+      frameDurationMs: 1200,
+      horror: 'Pics/A_horror_01.webp',
     },
     BC: {
       idle: [
@@ -80,8 +109,16 @@ const GAME_CONFIG = {
         'Pics/BC_normal_02.webp',
         'Pics/BC_normal_03.webp',
         'Pics/BC_normal_04.webp',
+        'Pics/BC_normal_05.webp',
+        'Pics/BC_normal_06.webp',
+        'Pics/BC_normal_07.webp',
+        'Pics/BC_normal_08.webp',
       ],
-      prepare: ['Pics/BC_prepare_01.webp'],
+      prepare: [
+        'Pics/BC_prepare_01.webp',
+        'Pics/BC_prepare_02.webp',
+      ],
+      lookingIntro: 'Pics/BC_alert_05.webp',
       looking: [
         'Pics/BC_alert_01.webp',
         'Pics/BC_alert_02.webp',
@@ -90,18 +127,27 @@ const GAME_CONFIG = {
       ],
       trigger: 'Pics/BC_trigger_01.webp',
       sad: ['Pics/BC_sad_01.webp', 'Pics/BC_sad_02.webp'],
+      horror: ['Pics/BC_horror_01.webp', 'Pics/BC_horror_02.webp'],
     },
     DE: {
+      arguingIntroAfterAltKiss: 'Pics/DE_argue_05.webp',
       arguingFrames: [
         'Pics/DE_argue_01.webp',
         'Pics/DE_argue_02.webp',
+        'Pics/DE_argue_03.webp',
+        'Pics/DE_argue_04.webp',
       ],
       kissingFrames: [
         'Pics/DE_kiss_01.webp',
         'Pics/DE_kiss_02.webp',
       ],
+      kissingFramesAlt: [
+        'Pics/DE_kiss_03.webp',
+        'Pics/DE_kiss_04.webp',
+      ],
       trigger: 'Pics/DE_trigger_01.webp',
       sad: ['Pics/DE_sad_01.webp', 'Pics/DE_sad_02.webp'],
+      horror: ['Pics/DE_horror_01.webp', 'Pics/DE_horror_02.webp'],
     },
     F: {
       trigger: 'Pics/F_crying_01.webp',
@@ -111,6 +157,7 @@ const GAME_CONFIG = {
       bad: 'Pics/bad_end.webp',
       good: 'Pics/good_end.webp',
       normal: 'Pics/normal_end.webp',
+      horror: 'Pics/horror_end.webp',
     },
   },
 };
@@ -181,7 +228,7 @@ function getKissScoreMultiplier(holdKissCount) {
 
 function determineEnding(wasCaught, score) {
   if (wasCaught) return 'BAD END';
-  if (score >= GAME_CONFIG.goodEndMinScore) return 'GOOD END';
+  if (score >= GAME_CONFIG.goodEndMinScore) return 'PERFECT END';
   return 'NORMAL END';
 }
 
@@ -230,26 +277,65 @@ class TimerSystem {
     this.remainingSec = durationSec;
     this.onTick = onTick;
     this.onComplete = onComplete;
-    this._intervalId = null;
+    this._timeoutId = null;
+    this._running = false;
+    this._paused = false;
+    this._nextTickAt = 0;
+    this._remainingInTickMs = 1000;
   }
 
   start() {
     this.stop();
     this.remainingSec = this.durationSec;
-    this._intervalId = setInterval(() => {
+    this._running = true;
+    this._paused = false;
+    this._scheduleNextTick(1000);
+  }
+
+  _scheduleNextTick(delayMs) {
+    if (this._timeoutId) {
+      clearTimeout(this._timeoutId);
+      this._timeoutId = null;
+    }
+    const safeDelay = Math.max(50, delayMs);
+    this._remainingInTickMs = safeDelay;
+    this._nextTickAt = Date.now() + safeDelay;
+    this._timeoutId = setTimeout(() => {
+      this._timeoutId = null;
+      if (!this._running || this._paused) return;
       this.remainingSec -= 1;
       this.onTick(this.remainingSec);
       if (this.remainingSec <= 0) {
         this.stop();
         this.onComplete();
+        return;
       }
-    }, 1000);
+      this._scheduleNextTick(1000);
+    }, safeDelay);
+  }
+
+  pause() {
+    if (!this._running || this._paused) return;
+    this._paused = true;
+    this._remainingInTickMs = Math.max(50, this._nextTickAt - Date.now());
+    if (this._timeoutId) {
+      clearTimeout(this._timeoutId);
+      this._timeoutId = null;
+    }
+  }
+
+  resume() {
+    if (!this._running || !this._paused) return;
+    this._paused = false;
+    this._scheduleNextTick(this._remainingInTickMs);
   }
 
   stop() {
-    if (this._intervalId) {
-      clearInterval(this._intervalId);
-      this._intervalId = null;
+    this._running = false;
+    this._paused = false;
+    if (this._timeoutId) {
+      clearTimeout(this._timeoutId);
+      this._timeoutId = null;
     }
   }
 
@@ -272,11 +358,23 @@ class BossStateMachine {
     this.onCaught = onCaught;
     this.state = GAME_CONFIG.bossStates.IDLE;
     this._running = false;
+    this._paused = false;
     this._timeoutId = null;
+    this._scheduledAt = 0;
+    this._scheduledDelay = 0;
+    this._scheduledFn = null;
+    this._remainingMs = 0;
     this._posesRemaining = 0;
+    this.isInvincible = false;
+  }
+
+  setInvincible(enabled) {
+    this.isInvincible = Boolean(enabled);
   }
 
   reset() {
+    this._paused = false;
+    this._scheduledFn = null;
     this._clearTimer();
     this.setState(GAME_CONFIG.bossStates.IDLE);
   }
@@ -293,16 +391,38 @@ class BossStateMachine {
   start() {
     this.stop();
     this._running = true;
+    this._paused = false;
     this._runIdle();
+  }
+
+  pause() {
+    if (!this._running || this._paused) return;
+    this._paused = true;
+    if (this._timeoutId) {
+      this._remainingMs = Math.max(50, this._scheduledDelay - (Date.now() - this._scheduledAt));
+      this._clearTimer();
+    }
+  }
+
+  resume() {
+    if (!this._running || !this._paused) return;
+    this._paused = false;
+    if (this._scheduledFn) {
+      const fn = this._scheduledFn;
+      this._schedule(this._remainingMs || 200, fn);
+    }
   }
 
   stop() {
     this._running = false;
+    this._paused = false;
+    this._scheduledFn = null;
     this._clearTimer();
   }
 
   checkCaught() {
-    if (!this._running) return false;
+    if (this.isInvincible) return false;
+    if (!this._running || this._paused) return false;
     if (this.state !== GAME_CONFIG.bossStates.LOOKING) return false;
     if (!this.isKissing()) return false;
     this._triggerCaught();
@@ -318,8 +438,13 @@ class BossStateMachine {
 
   _schedule(ms, fn) {
     this._clearTimer();
+    this._scheduledDelay = ms;
+    this._scheduledAt = Date.now();
+    this._scheduledFn = fn;
     this._timeoutId = setTimeout(() => {
       this._timeoutId = null;
+      this._scheduledFn = null;
+      if (!this._running || this._paused) return;
       fn();
     }, ms);
   }
@@ -362,27 +487,27 @@ class BossStateMachine {
       GAME_CONFIG.bossTiming.lookingPoseCountMax
     );
 
-    if (this.isKissing()) {
+    if (this.isKissing() && !this.isInvincible) {
       this._triggerCaught();
       return;
     }
 
-    this._playNextLookingPose();
+    this._playNextLookingPose(true);
   }
 
-  _playNextLookingPose() {
+  _playNextLookingPose(isIntro = false) {
     if (!this._running) return;
 
-    if (this.isKissing()) {
+    if (this.isKissing() && !this.isInvincible) {
       this._triggerCaught();
       return;
     }
 
-    const duration = this.characterAnim.showBCLooking();
+    const duration = this.characterAnim.showBCLooking(isIntro);
     this._posesRemaining -= 1;
 
     if (this._posesRemaining > 0) {
-      this._schedule(duration, () => this._playNextLookingPose());
+      this._schedule(duration, () => this._playNextLookingPose(false));
       return;
     }
 
@@ -422,6 +547,7 @@ class CharacterAnimationManager {
 
     this.deArguingFrames = GAME_CONFIG.characterAssets.DE.arguingFrames;
     this.deKissingFrames = GAME_CONFIG.characterAssets.DE.kissingFrames;
+    this.deKissingFramesAlt = GAME_CONFIG.characterAssets.DE.kissingFramesAlt;
 
     this._aIndex = 0;
     this._deIndex = 0;
@@ -434,6 +560,9 @@ class CharacterAnimationManager {
     this._aIntervalId = null;
     this._deTimeoutId = null;
     this._caughtTimeoutId = null;
+    this._paused = false;
+    this._coupleState = GAME_CONFIG.coupleStates.ARGUING;
+    this._triggeredAltKiss = false;
   }
 
   startInitialKiss() {
@@ -442,22 +571,28 @@ class CharacterAnimationManager {
     if (!frames.length) return;
 
     // 第一次按下 KISS，從 DE_kiss_01.webp 開始
+    this._triggeredAltKiss = false;
     this._deIndex = 0;
     this._applyDEFrame(frames);
   }
 
-  advanceKissFrame() {
-    const frames = this.deKissingFrames;
+  advanceKissFrame(useAlt = false) {
+    const usingAlt = Boolean(useAlt && this.deKissingFramesAlt && this.deKissingFramesAlt.length);
+    const frames = usingAlt ? this.deKissingFramesAlt : this.deKissingFrames;
 
     if (!frames.length) return false;
 
-    // 01 → 02 → 01 → 02 → ...
+    if (usingAlt) {
+      this._triggeredAltKiss = true;
+    }
+
+    // 01 → 02 → 01 → 02 → ... 或 03 → 04 → 03 → 04 → ...
     this._deIndex =
       (this._deIndex + 1) % frames.length;
 
     this._applyDEFrame(frames);
 
-    // 只有 01 → 02 才算完成一次 Kiss
+    // 只有 01 → 02 或 03 → 04（index === 1）才算完成一次 Kiss
     const completedKiss =
       this._deIndex === 1;
 
@@ -467,6 +602,8 @@ class CharacterAnimationManager {
   start() {
     this.stop();
 
+    this._paused = false;
+    this._triggeredAltKiss = false;
     this._aIndex = 0;
     this._deIndex = 0;
     this._lastBCIdle = null;
@@ -479,7 +616,28 @@ class CharacterAnimationManager {
     this.hideF();
   }
 
+  pause() {
+    if (this._paused) return;
+    this._paused = true;
+    if (this._aIntervalId) {
+      clearInterval(this._aIntervalId);
+      this._aIntervalId = null;
+    }
+    this._clearDETimer();
+  }
+
+  resume() {
+    if (!this._paused) return;
+    this._paused = false;
+    this._startAAnimation();
+    if (this._coupleState === GAME_CONFIG.coupleStates.ARGUING) {
+      this._playNextDEArgue();
+    }
+  }
+
   stop({ includeA = true } = {}) {
+    this._paused = false;
+    this._triggeredAltKiss = false;
     if (includeA && this._aIntervalId) {
       clearInterval(this._aIntervalId);
       this._aIntervalId = null;
@@ -490,6 +648,36 @@ class CharacterAnimationManager {
     this._clearCaughtTimer();
     this.hideF();
     this.hideDEBreath();
+  }
+
+  resetSpritesToDefault() {
+    this.elements.DE?.classList.remove('is-kissing');
+    this.hideDEBreath();
+    this.hideF();
+    if (this.aFrames.length) this.setAImage(this.aFrames[0]);
+    const bcIdle = GAME_CONFIG.characterAssets.BC.idle;
+    if (bcIdle && bcIdle.length) this.setBCImage(bcIdle[0]);
+    if (this.deArguingFrames.length) this.setDEImage(this.deArguingFrames[0]);
+  }
+
+  waitForSpritesReady(timeoutMs = 80) {
+    const sprites = [
+      document.getElementById('character-a-sprite'),
+      document.getElementById('character-bc-sprite'),
+      document.getElementById('character-de-sprite'),
+    ].filter(Boolean);
+
+    const decodeAll = Promise.all(
+      sprites.map((img) => {
+        if (typeof img.decode === 'function') {
+          return img.decode().catch(() => {});
+        }
+        return Promise.resolve();
+      })
+    );
+
+    const timeout = new Promise((resolve) => setTimeout(resolve, timeoutMs));
+    return Promise.race([decodeAll, timeout]);
   }
 
   _clearDETimer() {
@@ -530,20 +718,43 @@ class CharacterAnimationManager {
   }
 
   showBCPrepare() {
-    const frame = GAME_CONFIG.characterAssets.BC.prepare[0];
+    const last = this._lastBCIdle ? this._lastBCIdle.split('/').pop() : '';
+    // 規則：01、02、05、06 使用 BC_prepare_02；03、04、07、08 使用 BC_prepare_01
+    const usePrepare02 = [
+      'BC_normal_01.webp',
+      'BC_normal_02.webp',
+      'BC_normal_05.webp',
+      'BC_normal_06.webp',
+    ].includes(last);
+
+    const frame = usePrepare02
+      ? 'Pics/BC_prepare_02.webp'
+      : 'Pics/BC_prepare_01.webp';
+
     this.setBCImage(frame);
     return getPrepareDurationMs(this.getElapsedRatio());
   }
 
-  showBCLooking() {
-    const frames = GAME_CONFIG.characterAssets.BC.looking;
-    const frame = pickRandom(frames, this._lastBCLooking);
-    this._lastBCLooking = frame;
-    this.setBCImage(frame);
+  showBCLooking(isIntro = false) {
+    const introFrame = GAME_CONFIG.characterAssets.BC.lookingIntro;
+    if (isIntro && introFrame) {
+      this._lastBCLooking = null;
+      this.setBCImage(introFrame);
+    } else {
+      const frames = GAME_CONFIG.characterAssets.BC.looking;
+      const frame = pickRandom(frames, this._lastBCLooking);
+      this._lastBCLooking = frame;
+      this.setBCImage(frame);
+    }
     return randomBimodalMs(
       GAME_CONFIG.bossTiming.lookingFrameMin,
       GAME_CONFIG.bossTiming.lookingFrameMax
     );
+  }
+
+  setAImage(src) {
+    const sprite = document.getElementById('character-a-sprite');
+    if (sprite && src) sprite.src = src;
   }
 
   setBCImage(src) {
@@ -554,6 +765,16 @@ class CharacterAnimationManager {
   setDEImage(src) {
     const sprite = document.getElementById('character-de-sprite');
     if (sprite && src) sprite.src = src;
+  }
+
+  showHorrorState(stage = 0) {
+    this.stop({ includeA: true });
+    this.elements.DE?.classList.remove('is-kissing');
+    this.setAImage(GAME_CONFIG.characterAssets.A.horror);
+    const bcHorror = GAME_CONFIG.characterAssets.BC.horror;
+    const deHorror = GAME_CONFIG.characterAssets.DE.horror;
+    this.setBCImage(Array.isArray(bcHorror) ? (bcHorror[stage] || bcHorror[0]) : bcHorror);
+    this.setDEImage(Array.isArray(deHorror) ? (deHorror[stage] || deHorror[0]) : deHorror);
   }
 
   setFImage(src) {
@@ -597,7 +818,8 @@ class CharacterAnimationManager {
 
   _playSadStep(onComplete) {
     const remaining = this._sadDeadline - Date.now();
-    if (remaining <= 0) {
+    const minSteps = this._sadSequence.length * 2; // 保證每張圖片至少輪播 2 次（6 步驟 × 2 = 12 步）
+    if (remaining <= 0 && this._sadIndex >= minSteps) {
       if (onComplete) onComplete();
       return;
     }
@@ -608,32 +830,32 @@ class CharacterAnimationManager {
     if (step.f) this.setFImage(step.f);
     this._sadIndex += 1;
 
-    const wait = Math.min(GAME_CONFIG.caught.sadFrameDurationMs, remaining);
+    const wait = GAME_CONFIG.caught.sadFrameDurationMs;
     this._caughtTimeoutId = setTimeout(() => {
       this._playSadStep(onComplete);
     }, wait);
   }
 
   setCoupleState(state) {
+    this._coupleState = state;
     const isKissing =
       state === GAME_CONFIG.coupleStates.KISSING;
 
+    const showArgue05 = !isKissing && this._triggeredAltKiss;
     if (!isKissing) {
       this.hideDEBreath();
+      this._triggeredAltKiss = false;
     }
 
-    ['D', 'E'].forEach((id) => {
-      const el = this.elements[id];
-      if (!el) return;
-
-      el.classList.toggle('is-kissing', isKissing);
-    });
+    this.elements.DE?.classList.toggle('is-kissing', isKissing);
 
     // 每次切換狀態時重新開始 DE 圖片循環
-    this._startDEAnimation(isKissing);
+    if (!this._paused) {
+      this._startDEAnimation(isKissing, { showArgue05 });
+    }
   }
 
-  _startDEAnimation(isKissing) {
+  _startDEAnimation(isKissing, { showArgue05 = false } = {}) {
     this._clearDETimer();
 
     this._deIndex = 0;
@@ -648,6 +870,20 @@ class CharacterAnimationManager {
     // 因此 KISS 狀態下不在這裡使用計時器。
     if (isKissing) {
       this._applyDEFrame(frames);
+      return;
+    }
+
+    // 若本輪親吻曾觸發 kiss 03/04，結束後先播放 DE_argue_05 至少 1 秒（期間仍可隨時再按 KISS）
+    const argue05 = GAME_CONFIG.characterAssets.DE.arguingIntroAfterAltKiss;
+    if (showArgue05 && argue05) {
+      this.setDEImage(argue05);
+      const timing = GAME_CONFIG.coupleTiming || {};
+      const minMs = timing.argueAfterAltKissMinMs ?? 1000;
+      const maxMs = Math.max(minMs, timing.argueFrameMax ?? 1800);
+      const duration = randomMs(minMs, maxMs);
+      this._deTimeoutId = setTimeout(() => {
+        this._playNextDEArgue();
+      }, duration);
       return;
     }
 
@@ -717,6 +953,11 @@ class KissSystem {
     this.holdKissCount = 0;
     this.pendingBonus = 0;
     this._cycleTimeoutId = null;
+    this.customSpeedMultiplier = null;
+  }
+
+  setCustomSpeed(multiplier) {
+    this.customSpeedMultiplier = (typeof multiplier === 'number' && multiplier > 0) ? multiplier : null;
   }
 
   /**
@@ -744,6 +985,11 @@ class KissSystem {
     // 第一次按下 KISS，先顯示 DE_kiss_01.webp
     this.characterAnim.startInitialKiss();
 
+    // 自訂 BPM 模式：若速度 >= 10 倍，一按下即刻觸發深情喘氣特效
+    if (this.customSpeedMultiplier && this.customSpeedMultiplier >= GAME_CONFIG.breathMultiplierMin) {
+      this.characterAnim.showDEBreath();
+    }
+
     this._scheduleNextCycle();
   }
 
@@ -753,7 +999,10 @@ class KissSystem {
   _scheduleNextCycle() {
     if (!this.isKissing) return;
 
-    const speedMultiplier = getKissSpeedMultiplier(this.holdKissCount);
+    // 自訂 BPM 速度模式：速度即刻變為 指定倍率，無需累積親吻次數
+    const speedMultiplier = this.customSpeedMultiplier !== null
+      ? this.customSpeedMultiplier
+      : getKissSpeedMultiplier(this.holdKissCount);
 
     const cycleDuration =
       GAME_CONFIG.kissCycleDuration / speedMultiplier;
@@ -762,16 +1011,20 @@ class KissSystem {
       this._cycleTimeoutId = null;
 
       // 切換 Kiss 圖片：
-      // DE_kiss_01.webp → DE_kiss_02.webp
-      // DE_kiss_02.webp → DE_kiss_01.webp
+      // < 13 分：DE_kiss_01.webp ↔ DE_kiss_02.webp
+      // >= 13 分：DE_kiss_03.webp ↔ DE_kiss_04.webp（02 之後切換到 03，04 才計算分數）
+      const useAlt = this.holdKissCount >= 13;
       const completedKiss =
-        this.characterAnim.advanceKissFrame();
+        this.characterAnim.advanceKissFrame(useAlt);
 
-      // 只有 DE_kiss_01.webp → DE_kiss_02.webp 才加分
+      // 只有 DE_kiss_01.webp → DE_kiss_02.webp 或 DE_kiss_03.webp → DE_kiss_04.webp 才加分
       if (completedKiss) {
         this.holdKissCount += 1;
 
-        if (getKissSpeedMultiplier(this.holdKissCount) >= GAME_CONFIG.breathMultiplierMin) {
+        if (
+          (this.customSpeedMultiplier !== null && this.customSpeedMultiplier >= GAME_CONFIG.breathMultiplierMin) ||
+          getKissSpeedMultiplier(this.holdKissCount) >= GAME_CONFIG.breathMultiplierMin
+        ) {
           this.characterAnim.showDEBreath();
         }
 
@@ -898,7 +1151,21 @@ class ScorePopupManager {
     this.hudScore = document.getElementById('hud-score');
     this._currentCounterEl = null;
     this._animTimeoutId = null;
+    this._pendingMerge = null;
     this._flyTimeoutIds = [];
+  }
+
+  /** Flush any in-progress combo merge immediately into a flying score */
+  _flushPendingMerge() {
+    if (this._animTimeoutId) {
+      clearTimeout(this._animTimeoutId);
+      this._animTimeoutId = null;
+    }
+    if (this._pendingMerge) {
+      const { totalPoints, onArrive } = this._pendingMerge;
+      this._pendingMerge = null;
+      this._launchFly(totalPoints, onArrive);
+    }
   }
 
   /** Clear all popups and pending animations */
@@ -907,6 +1174,7 @@ class ScorePopupManager {
       clearTimeout(this._animTimeoutId);
       this._animTimeoutId = null;
     }
+    this._pendingMerge = null;
     if (this._flyTimeoutIds && this._flyTimeoutIds.length) {
       this._flyTimeoutIds.forEach((id) => clearTimeout(id));
       this._flyTimeoutIds = [];
@@ -925,6 +1193,13 @@ class ScorePopupManager {
    */
   showKissCounter(holdKissCount) {
     if (!this.layer) return;
+
+    // If a previous combo merge is still animating, launch it immediately so it never collides or gets lost
+    if (this._pendingMerge || this._animTimeoutId) {
+      this._flushPendingMerge();
+      this.layer.innerHTML = '';
+      this._currentCounterEl = null;
+    }
 
     // Remove previous counter (re-trigger animation)
     if (this._currentCounterEl) {
@@ -947,8 +1222,15 @@ class ScorePopupManager {
    * 4. When it arrives: bump HUD score and call onArrive callback to stack score
    */
   playComboMerge(holdKissCount, scoreMult, totalPoints, onArrive) {
+    // Always flush any previous pending merge so rapid releases never collide or drop points
+    this._flushPendingMerge();
+
     if (!this.layer || holdKissCount <= 0) {
-      this.clear();
+      if (this._currentCounterEl) {
+        this._currentCounterEl.remove();
+        this._currentCounterEl = null;
+      }
+      if (this.layer) this.layer.innerHTML = '';
       return;
     }
 
@@ -967,6 +1249,8 @@ class ScorePopupManager {
       return;
     }
 
+    this._pendingMerge = { totalPoints, onArrive };
+
     // Step 1: combo merge "count × mult"
     const mergeEl = document.createElement('span');
     mergeEl.className = 'de-combo-merge';
@@ -984,6 +1268,8 @@ class ScorePopupManager {
 
       // Step 3: after 350ms, replace with float-to-HUD
       this._animTimeoutId = setTimeout(() => {
+        this._animTimeoutId = null;
+        this._pendingMerge = null;
         resultEl.remove();
         this._launchFly(totalPoints, onArrive);
       }, 350);
@@ -1017,6 +1303,7 @@ class ScorePopupManager {
     // Flight duration matches CSS animation (800ms)
     const flyTimeoutId = setTimeout(() => {
       floatEl.remove();
+      this._flyTimeoutIds = this._flyTimeoutIds.filter((id) => id !== flyTimeoutId);
       this._bumpHudScore();
       if (typeof onArrive === 'function') {
         onArrive(totalPoints);
@@ -1049,7 +1336,7 @@ class LeaderboardSystem {
     try {
       const raw = localStorage.getItem(GAME_CONFIG.leaderboardKey);
       const data = raw ? JSON.parse(raw) : [];
-      return Array.isArray(data) ? data : [];
+      return Array.isArray(data) ? data.filter((item) => item && item.ending !== 'BAD END') : [];
     } catch (err) {
       return [];
     }
@@ -1062,9 +1349,10 @@ class LeaderboardSystem {
   /**
    * Insert at the first rank this score can occupy.
    * Equal-or-higher scores take that slot and everyone from there shifts down.
-   * Only the top 20 are kept.
+   * Only the top 20 are kept. BAD END runs are excluded.
    */
   saveEntry(entry) {
+    if (!entry || entry.ending === 'BAD END') return;
     const max = GAME_CONFIG.leaderboardMaxEntries;
     const entries = this.load();
     const insertAt = entries.findIndex((existing) => entry.score >= existing.score);
@@ -1091,15 +1379,24 @@ class LeaderboardSystem {
       return;
     }
     this.listEl.innerHTML = entries
-      .map(
-        (e, i) => `
-        <li>
-          <span class="leaderboard-list__rank">${i + 1}</span>
+      .map((e, i) => {
+        const rank = i + 1;
+        let rankBadge = `${rank}`;
+        if (rank === 1) {
+          rankBadge = `<span class="leaderboard-podium-badge leaderboard-podium-badge--gold"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges"><rect x="2" y="3" width="2" height="2"/><rect x="7" y="2" width="2" height="3"/><rect x="12" y="3" width="2" height="2"/><rect x="2" y="5" width="3" height="2"/><rect x="6" y="5" width="4" height="2"/><rect x="11" y="5" width="3" height="2"/><rect x="2" y="7" width="12" height="4"/><rect x="3" y="12" width="10" height="2"/></svg> 1</span>`;
+        } else if (rank === 2) {
+          rankBadge = `<span class="leaderboard-podium-badge leaderboard-podium-badge--silver"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges"><rect x="4" y="1" width="3" height="4"/><rect x="9" y="1" width="3" height="4"/><rect x="5" y="5" width="6" height="1"/><rect x="4" y="6" width="8" height="6"/><rect x="5" y="12" width="6" height="1"/></svg> 2</span>`;
+        } else if (rank === 3) {
+          rankBadge = `<span class="leaderboard-podium-badge leaderboard-podium-badge--bronze"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges"><rect x="4" y="1" width="3" height="4"/><rect x="9" y="1" width="3" height="4"/><rect x="5" y="5" width="6" height="1"/><rect x="4" y="6" width="8" height="6"/><rect x="5" y="12" width="6" height="1"/></svg> 3</span>`;
+        }
+        return `
+        <li class="leaderboard-item leaderboard-item--rank-${rank}">
+          <span class="leaderboard-list__rank">${rankBadge}</span>
           <span class="leaderboard-list__name">${escapeHtml(e.playerName)}</span>
           <span class="leaderboard-list__score">${e.score}</span>
           <span class="leaderboard-list__ending">${escapeHtml(e.ending)}</span>
-        </li>`
-      )
+        </li>`;
+      })
       .join('');
   }
 
@@ -1132,8 +1429,7 @@ class LeaderboardSystem {
 
 const I18N = {
   tc: {
-    title: 'Office Affair',
-    subtitle: '在辦公室偷偷親吻，別被老闆發現！',
+    title: 'Rehearsal room affair',
     playerNameLabel: '玩家名稱',
     playerNamePlaceholder: '輸入你的名字',
     startBtn: '開始遊戲',
@@ -1145,6 +1441,7 @@ const I18N = {
     timeHud: '時間',
     kissBtn: 'KISS',
     kissHint: '（按住）',
+    kissShortcutHint: '或 長按畫面',
     gameOverTitle: '遊戲結束',
     endPlayerLabel: '玩家：',
     endKissCountLabel: '親吻次數：',
@@ -1160,46 +1457,103 @@ const I18N = {
     exitGameBtn: '離開遊戲（返回開始畫面）',
     rulesTitle: '遊戲玩法說明',
     rulesHowTitle: '💋 如何接吻與得分',
-    rulesHowDesc: '按住畫面任意處或 KISS 按鈕，情侶 DE 即開始甜蜜接吻！只要按住不放，隨著連鎖次數增加將累積倍數；放開後數字將飄移至上方疊加成總分！',
+    rulesHowDesc: '按住遊戲畫面任意處，愛音和立希就會開始接吻！按住不放，隨著接吻次數增加將累積更多分數！',
     rulesSpeedTitle: '⚡ 連鎖加速與倍數得分機制 (Speed & Score Multipliers)',
     rulesSpeedDesc1: '在同一次長按中接吻次數越多，接吻速度與得分倍率同步加倍（最高達 5 倍加成！）。',
     rulesSpeedDesc2: '當速度達到 10 倍時，將觸發專屬深情喘氣特效！',
     rulesSpeedNote: '※ 只要放開手指或滑鼠，當輪累積次數歸零，下一次接吻速度重置回起始速度。',
-    rulesBossTitle: '👀 觀察老闆與同事動作',
-    rulesBossIdle: '專心工作：老闆背對著辦公，請把握時間接吻累積次數！',
-    rulesBossPrep: '準備轉頭：老闆即將回頭（有轉身預兆動作），隨時準備放手！',
-    rulesBossLook: '回頭盯著：老闆已轉身盯著！此時絕對不可接吻，否則立即當場抓包！',
+    rulesBossTitle: '👀 觀察其他團員動作',
+    rulesBossIdle: '專心練習：團員背對著專心排練，請把握時間接吻累積次數！',
+    rulesBossPrep: '準備轉頭：團員即將回頭（有轉身預兆動作），隨時準備放手！',
+    rulesBossLook: '回頭盯著：團員已轉身盯著！此時絕對不可接吻，否則立即當場抓包！',
     rulesEndingTitle: '🏆 結局判定條件',
-    rulesEndingBad: 'BAD END：在老闆回頭盯著時接吻被抓到。',
-    rulesEndingNormal: 'NORMAL END：時間結束存活，但累積分數未達 300 分。',
-    rulesEndingGood: 'GOOD END：時間結束存活，且累積分數達到 300 分以上！',
+    rulesEndingBad: 'BAD END：在團員回頭盯著時接吻被抓到。',
+    rulesEndingNormal: `NORMAL END：時間結束存活，但累積分數未達 ${GAME_CONFIG.goodEndMinScore} 分。`,
+    rulesEndingGood: `GOOD END：時間結束存活，且累積分數達到 ${GAME_CONFIG.goodEndMinScore} 分以上！`,
     tooltipHowTitle: '💋 如何接吻',
-    tooltipHowDesc: '按住畫面任意處或 KISS 按鈕開始親吻，持續按住可累積接吻次數。',
+    tooltipHowDesc: '按住遊戲畫面任意處開始親吻，持續按住可累積接吻次數。',
     tooltipSpeedTitle: '⚡ 連鎖加速',
     tooltipSpeedDesc: '同一次按住越久速度越快（最高 20 倍）。達 10 倍速時觸發深情喘氣特效。放開則重置速度。',
-    tooltipBossTitle: '👀 觀察老闆動作',
-    tooltipBossIdle: '專心工作：安全辦公，把握時間接吻！',
-    tooltipBossPrep: '準備轉頭：老闆即將轉身，隨時準備放開！',
-    tooltipBossLook: '回頭盯著：老闆正在盯著！絕對不能接吻，否則當場抓包！',
+    tooltipBossTitle: '👀 觀察團員動作',
+    tooltipBossIdle: '專心練習：安全排練中，把握時間接吻！',
+    tooltipBossPrep: '準備轉頭：團員即將轉身，隨時準備放開！',
+    tooltipBossLook: '回頭盯著：團員正在盯著！絕對不能接吻，否則當場抓包！',
     tooltipEndingTitle: '🏆 結局判定',
-    tooltipEndingBad: 'BAD END：在老闆回頭時接吻被抓包',
-    tooltipEndingNormal: 'NORMAL END：存活但未滿 300 分',
-    tooltipEndingGood: 'GOOD END：存活且達到 300 分以上',
-    bossWarningIdle: 'Boss Idle',
-    bossWarningPrepare: '⚠ Boss Preparing!',
-    bossWarningLooking: '👀 Boss Looking!',
+    tooltipEndingBad: 'BAD END：在團員回頭時接吻被抓包',
+    tooltipEndingNormal: `NORMAL END：存活但未滿 ${GAME_CONFIG.goodEndMinScore} 分`,
+    tooltipEndingGood: `GOOD END：存活且達到 ${GAME_CONFIG.goodEndMinScore} 分以上`,
+    bossWarningIdle: 'Rehearsing',
+    bossWarningPrepare: '⚠ Turning!',
+    bossWarningLooking: '👀 Watching!',
     bossWarningCaught: 'Caught!',
-    endingBad: '被老闆發現了！下次小心一點。',
-    endingNormal: '安全過關，但累積分數未達 300 分。',
-    endingGood: '完美過關！你是辦公室情場高手！',
+    endingBad: 'BAD END',
+    endingNormal: 'NORMAL END',
+    endingGood: 'PERFECT END',
+    endingStories: {
+      normal: [
+        '愛音和立希都竭盡所能，嘗試向對方表達愛意。',
+        '然而，每當感情有所進展時，卻總是因為害怕被其他人察覺而不得不就此停下腳步。',
+        '日復一日，兩人的關係看似逐漸靠近，卻始終無法迎來真正的改變。',
+      ],
+      bad: [
+        '愛音和立希之間的親暱舉動，終究還是被其他人當場撞破了。',
+        '面對著其他人失望的目光，兩人只好低下頭，跪地向眾人道歉。',
+        '或許有好一陣子，兩人不會再有什麼親密的交集......',
+      ],
+      perfect: [
+        '隨著兩人的感情逐步升溫，愛音和立希終於不再掩飾彼此的心意。',
+        '這一次，她們不再在意其他人的目光，而是決定攜手走過往後的人生。',
+        '眾人的見證下，兩人終於交換了誓言，成為了彼此一生中最重要的伴侶。',
+      ],
+    },
     preloadLoading: '資源載入中...',
     preloadComplete: '素材載入完成，隨時可開始！',
-    themeDark: '切換為 Dark 背景',
-    themeLight: '切換為 Light 背景',
+    horrorToggleOn: '開啟隱藏結局',
+    horrorToggleOff: '關閉隱藏結局',
+    cheatBtn: '作弊碼',
+    creditsBtn: '製作人員',
+    creditsTitle: '製作人員名單',
+    creditsSubtitle: 'Staff & Illustrators • 點擊 QR Code 可放大掃描',
+    creditsRoleProducer: '製作人',
+    creditsRoleLeadArt: '立繪・Normal End 畫師',
+    creditsRolePerfect: 'Perfect End 畫師',
+    creditsRoleBad: 'Bad End 畫師',
+    creditsRoleSprite: '立繪畫師',
+    creditsZoomHint: '點擊任意處關閉',
+    cheatModalTitle: '輸入作弊碼',
+    confirmBtn: '確定',
+    cheatCodePlaceholder: '請輸入作弊碼',
+    cheatBadgeInvincible: '🛡️ UMITAKI (無敵)',
+    dockPreferencesLabel: '系統偏好設定',
+    dockMissionLabel: '任務與說明控制',
+    endRestoreHint: '點擊任意處返回結算',
+    dragWindowHint: '按住可拖動視窗',
+    viewBgBtn: '查看背景圖片',
+    backToMenuBtn: '回封面',
+    exitConfirmTitle: '確定要離開嗎？',
+    exitConfirmMsg: '確定要離開目前這局遊戲嗎？本次進度與分數將不會保留。',
+    exitCancelBtn: '繼續遊戲',
+    exitConfirmBtn: '確認離開',
+    cheatNoLeaderboardNote: '（作弊模式不計入排行榜）',
+    cheatResultSuccessTitle: '秘籍生效！',
+    cheatResultFailTitle: '秘籍無效',
+    cheatResultInvincibleMsg: '🛡️ UMITAKI（無敵模式）已開啟！',
+    cheatResultSpeedMsg: '⚡ {bpm}BPM（{mult}x 速度）已開啟！',
+    cheatResultFailMsg: '輸入的秘籍不正確，請確認後再試。',
+    horrorReturnBtn: '返回開始頁面',
+    horrorDialogues: [
+      '你覺得這樣很好玩？',
+      '不惜使用作弊碼、不惜一切的手段',
+      '不惜玩弄我們的感情',
+      '看著我們永無止境的親熱',
+      '就只是為了你的遊戲分數？',
+      '你覺得這樣很好玩？',
+      '你覺得這樣很好玩？',
+      '你覺得這樣很好玩？',
+    ],
   },
   sc: {
-    title: 'Office Affair',
-    subtitle: '在办公室偷偷亲吻，别被老板发现！',
+    title: 'Rehearsal room affair',
     playerNameLabel: '玩家名称',
     playerNamePlaceholder: '输入你的名字',
     startBtn: '开始游戏',
@@ -1211,6 +1565,7 @@ const I18N = {
     timeHud: '时间',
     kissBtn: 'KISS',
     kissHint: '（按住）',
+    kissShortcutHint: '或 长按画面',
     gameOverTitle: '游戏结束',
     endPlayerLabel: '玩家：',
     endKissCountLabel: '亲吻次数：',
@@ -1226,46 +1581,103 @@ const I18N = {
     exitGameBtn: '离开游戏（返回开始画面）',
     rulesTitle: '游戏玩法说明',
     rulesHowTitle: '💋 如何接吻与得分',
-    rulesHowDesc: '按住画面任意处或 KISS 按钮，情侣 DE 即开始甜蜜接吻！只要按住不放，随着连锁次数增加将累积倍数；放开后数字将飘移至上方叠加成总分！',
+    rulesHowDesc: '按住游戏画面任意处，爱音和立希就会开始接吻！按住不放，随着接吻次数增加将累积更多分数！',
     rulesSpeedTitle: '⚡ 连锁加速与倍数得分机制 (Speed & Score Multipliers)',
     rulesSpeedDesc1: '在同一次长按中接吻次数越多，接吻速度与得分倍率同步加倍（最高达 5 倍加成！）。',
     rulesSpeedDesc2: '当速度达到 10 倍时，将触发专属深情喘气特效！',
     rulesSpeedNote: '※ 只要放开手指或鼠标，当轮累积次数归零，下一次接吻速度重置回起始速度。',
-    rulesBossTitle: '👀 观察老板与同事动作',
-    rulesBossIdle: '专心工作：老板背对着办公，请把握时间接吻累积次数！',
-    rulesBossPrep: '准备回头：老板即将回头（有转身预兆动作），随时准备放手！',
-    rulesBossLook: '回头盯着：老板已转身盯着！此时绝对不可接吻，否则立即当场抓包！',
+    rulesBossTitle: '👀 观察其他团员动作',
+    rulesBossIdle: '专心练习：团员背对着专心排练，请把握时间接吻累积次数！',
+    rulesBossPrep: '准备回头：团员即将回头（有转身预兆动作），随时准备放手！',
+    rulesBossLook: '回头盯着：团员已转身盯着！此时绝对不可接吻，否则立即当场抓包！',
     rulesEndingTitle: '🏆 结局判定条件',
-    rulesEndingBad: 'BAD END：在老板回头盯着时接吻被抓到。',
-    rulesEndingNormal: 'NORMAL END：时间结束存活，但累积分数未达 300 分。',
-    rulesEndingGood: 'GOOD END：时间结束存活，且累积分数达到 300 分以上！',
+    rulesEndingBad: 'BAD END：在团员回头盯着时接吻被抓到。',
+    rulesEndingNormal: `NORMAL END：时间结束存活，但累积分数未达 ${GAME_CONFIG.goodEndMinScore} 分。`,
+    rulesEndingGood: `GOOD END：时间结束存活，且累积分数达到 ${GAME_CONFIG.goodEndMinScore} 分以上！`,
     tooltipHowTitle: '💋 如何接吻',
-    tooltipHowDesc: '按住画面任意处或 KISS 按钮开始亲吻，持续按住可累积接吻次数。',
+    tooltipHowDesc: '按住游戏画面任意处开始亲吻，持续按住可累积接吻次数。',
     tooltipSpeedTitle: '⚡ 连锁加速',
     tooltipSpeedDesc: '同一次按住越久速度越快（最高 20 倍）。达 10 倍速时触发深情喘气特效。放开则重置速度。',
-    tooltipBossTitle: '👀 观察老板动作',
-    tooltipBossIdle: '专心工作：安全办公，把握时间接吻！',
-    tooltipBossPrep: '准备回头：老板即将转身，随时准备放开！',
-    tooltipBossLook: '回头盯着：老板正在盯着！绝对不能接吻，否则当场抓包！',
+    tooltipBossTitle: '👀 观察团员动作',
+    tooltipBossIdle: '专心练习：安全排练中，把握时间接吻！',
+    tooltipBossPrep: '准备回头：团员即将转身，随时准备放开！',
+    tooltipBossLook: '回头盯着：团员正在盯着！绝对不能接吻，否则当场抓包！',
     tooltipEndingTitle: '🏆 结局判定',
-    tooltipEndingBad: 'BAD END：在老板回头时接吻被抓包',
-    tooltipEndingNormal: 'NORMAL END：存活但未满 300 分',
-    tooltipEndingGood: 'GOOD END：存活且达到 300 分以上',
-    bossWarningIdle: 'Boss Idle',
-    bossWarningPrepare: '⚠ Boss Preparing!',
-    bossWarningLooking: '👀 Boss Looking!',
+    tooltipEndingBad: 'BAD END：在团员回头时接吻被抓包',
+    tooltipEndingNormal: `NORMAL END：存活但未满 ${GAME_CONFIG.goodEndMinScore} 分`,
+    tooltipEndingGood: `GOOD END：存活且达到 ${GAME_CONFIG.goodEndMinScore} 分以上`,
+    bossWarningIdle: 'Rehearsing',
+    bossWarningPrepare: '⚠ Turning!',
+    bossWarningLooking: '👀 Watching!',
     bossWarningCaught: 'Caught!',
-    endingBad: '被老板发现了！下次小心一点。',
-    endingNormal: '安全过关，但累积分数未达 300 分。',
-    endingGood: '完美过关！你是办公室情场高手！',
+    endingBad: 'BAD END',
+    endingNormal: 'NORMAL END',
+    endingGood: 'PERFECT END',
+    endingStories: {
+      normal: [
+        '爱音和立希都竭尽所能，尝试向对方表达爱意。',
+        '然而，每当感情有所进展时，却总是因为害怕被其他人察觉而不得不就此停下脚步。',
+        '日复一日，两人的关系看似逐渐靠近，却始终无法迎来真正的改变。',
+      ],
+      bad: [
+        '爱音和立希之间的亲昵举动，终究还是被其他人当场撞破了。',
+        '面对着其他人失望的目光，两人只好低下头，跪地向众人道歉。',
+        '或许有好一阵子，两人不会再有什么亲密的交集......',
+      ],
+      perfect: [
+        '随着两人的感情逐步升温，爱音和立希终于不再掩饰彼此的心意。',
+        '这一次，她们不再在意其他人的目光，而是决定携手走过往后的人生。',
+        '众人的见证下，两人终于交换了誓言，成为了彼此一生中最重要的伴侣。',
+      ],
+    },
     preloadLoading: '资源加载中...',
     preloadComplete: '素材加载完成，随时可开始！',
-    themeDark: '切换为 Dark 背景',
-    themeLight: '切换为 Light 背景',
+    horrorToggleOn: '开启隐藏结局',
+    horrorToggleOff: '关闭隐藏结局',
+    cheatBtn: '秘技',
+    creditsBtn: '制作人员',
+    creditsTitle: '制作人员名单',
+    creditsSubtitle: 'Staff & Illustrators • 点击 QR Code 可放大扫描',
+    creditsRoleProducer: '制作人',
+    creditsRoleLeadArt: '立绘・Normal End 画师',
+    creditsRolePerfect: 'Perfect End 画师',
+    creditsRoleBad: 'Bad End 画师',
+    creditsRoleSprite: '立绘画师',
+    creditsZoomHint: '点击任意处关闭',
+    cheatModalTitle: '输入秘技',
+    confirmBtn: '确定',
+    cheatCodePlaceholder: '请输入秘技',
+    cheatBadgeInvincible: '🛡️ UMITAKI (无敌)',
+    dockPreferencesLabel: '系统偏好设置',
+    dockMissionLabel: '任务与说明控制',
+    endRestoreHint: '点击任意处返回结算',
+    dragWindowHint: '按住可拖动窗口',
+    viewBgBtn: '查看背景图片',
+    backToMenuBtn: '回封面',
+    exitConfirmTitle: '确定要离开吗？',
+    exitConfirmMsg: '确定要离开当前这局游戏吗？本次进度与分数将不会保留。',
+    exitCancelBtn: '继续游戏',
+    exitConfirmBtn: '确认离开',
+    cheatNoLeaderboardNote: '（秘技模式不计入排行榜）',
+    cheatResultSuccessTitle: '秘技生效！',
+    cheatResultFailTitle: '秘技无效',
+    cheatResultInvincibleMsg: '🛡️ UMITAKI（无敌模式）已开启！',
+    cheatResultSpeedMsg: '⚡ {bpm}BPM（{mult}x 速度）已开启！',
+    cheatResultFailMsg: '输入的秘技不正确，请确认后再试。',
+    horrorReturnBtn: '返回开始页面',
+    horrorDialogues: [
+      '你觉得这样很好玩？',
+      '不惜使用秘技、不惜一切的手段',
+      '不惜玩弄我们的感情',
+      '看着我们永无止境的亲热',
+      '就只是为了你的游戏分数？',
+      '你觉得这样很好玩？',
+      '你觉得这样很好玩？',
+      '你觉得这样很好玩？',
+    ],
   },
   en: {
-    title: 'Office Affair',
-    subtitle: 'Sneak a kiss in the office, don’t get caught by the boss!',
+    title: 'Rehearsal room affair',
     playerNameLabel: 'Player Name',
     playerNamePlaceholder: 'Enter your name',
     startBtn: 'Start Game',
@@ -1277,6 +1689,7 @@ const I18N = {
     timeHud: 'Time',
     kissBtn: 'KISS',
     kissHint: ' (Hold)',
+    kissShortcutHint: 'or hold screen',
     gameOverTitle: 'Game Over',
     endPlayerLabel: 'Player: ',
     endKissCountLabel: 'Kiss Count: ',
@@ -1292,42 +1705,100 @@ const I18N = {
     exitGameBtn: 'Exit Game (Return to Menu)',
     rulesTitle: 'How to Play',
     rulesHowTitle: '💋 How to Kiss & Score',
-    rulesHowDesc: 'Hold anywhere on the screen or press and hold KISS to kiss! Build up combos while holding; upon release the score floats up to stack into your total score!',
+    rulesHowDesc: 'Hold anywhere on the game screen to make Anon and Takki kiss! Keep holding to rack up more points with every kiss!',
     rulesSpeedTitle: '⚡ Speed & Score Multipliers',
     rulesSpeedDesc1: 'The longer you continuously hold and kiss, the faster you kiss and the higher your score multiplier (up to 5x points!).',
     rulesSpeedDesc2: 'Reaching 10x speed triggers an exclusive steamy breath effect!',
     rulesSpeedNote: '* Releasing your finger or mouse resets your current hold streak and returns kiss speed to start.',
-    rulesBossTitle: '👀 Watch the Boss',
-    rulesBossIdle: 'Working: Boss is facing away working. Kiss now to build up combos!',
-    rulesBossPrep: 'Turning: Boss is about to turn around. Get ready to release!',
-    rulesBossLook: 'Watching: Boss is watching directly! Do NOT kiss, or you will get busted!',
+    rulesBossTitle: '👀 Watch Your Bandmates',
+    rulesBossIdle: 'Rehearsing: Bandmates are focused on practice. Kiss now to build up combos!',
+    rulesBossPrep: 'Turning: Bandmates are about to turn around. Get ready to release!',
+    rulesBossLook: 'Watching: Bandmates are looking right at you! Do NOT kiss, or you will get busted!',
     rulesEndingTitle: '🏆 Ending Conditions',
-    rulesEndingBad: 'BAD END: Caught kissing while the boss is watching.',
-    rulesEndingNormal: 'NORMAL END: Survived until time out, but scored under 300 points.',
-    rulesEndingGood: 'GOOD END: Survived until time out and scored 300 points or higher!',
+    rulesEndingBad: 'BAD END: Caught kissing while bandmates are watching.',
+    rulesEndingNormal: `NORMAL END: Survived until time out, but scored under ${GAME_CONFIG.goodEndMinScore} points.`,
+    rulesEndingGood: `GOOD END: Survived until time out and scored ${GAME_CONFIG.goodEndMinScore} points or higher!`,
     tooltipHowTitle: '💋 How to Kiss',
-    tooltipHowDesc: 'Hold anywhere or press KISS to start kissing. Continuous hold racks up kisses.',
+    tooltipHowDesc: 'Hold anywhere on the game screen to start kissing. Continuous hold racks up kisses.',
     tooltipSpeedTitle: '⚡ Combo Speed',
     tooltipSpeedDesc: 'Longer continuous hold = faster kissing (up to 20x). 10x triggers breath effect. Releasing resets speed.',
-    tooltipBossTitle: '👀 Watch the Boss',
-    tooltipBossIdle: 'Working: Safe to kiss! Rack up combos.',
-    tooltipBossPrep: 'Turning: Boss is turning, get ready to release!',
-    tooltipBossLook: 'Watching: Boss is watching! Stop kissing immediately!',
+    tooltipBossTitle: '👀 Watch Bandmates',
+    tooltipBossIdle: 'Rehearsing: Safe to kiss! Rack up combos.',
+    tooltipBossPrep: 'Turning: Bandmates are turning, get ready to release!',
+    tooltipBossLook: 'Watching: Bandmates are watching! Stop kissing immediately!',
     tooltipEndingTitle: '🏆 Endings',
-    tooltipEndingBad: 'BAD END: Caught kissing while boss is watching',
-    tooltipEndingNormal: 'NORMAL END: Survived, < 300 pts',
-    tooltipEndingGood: 'GOOD END: Survived, ≥ 300 pts',
-    bossWarningIdle: 'Boss Idle',
-    bossWarningPrepare: '⚠ Boss Preparing!',
-    bossWarningLooking: '👀 Boss Looking!',
+    tooltipEndingBad: 'BAD END: Caught kissing while bandmates are watching',
+    tooltipEndingNormal: `NORMAL END: Survived, < ${GAME_CONFIG.goodEndMinScore} pts`,
+    tooltipEndingGood: `GOOD END: Survived, ≥ ${GAME_CONFIG.goodEndMinScore} pts`,
+    bossWarningIdle: 'Rehearsing',
+    bossWarningPrepare: '⚠ Turning!',
+    bossWarningLooking: '👀 Watching!',
     bossWarningCaught: 'Caught!',
-    endingBad: 'Caught by the boss! Be more careful next time.',
-    endingNormal: 'Made it through safely, but score is under 300.',
-    endingGood: 'Perfect run! You are a master of office romance!',
+    endingBad: 'BAD END',
+    endingNormal: 'NORMAL END',
+    endingGood: 'PERFECT END',
+    endingStories: {
+      normal: [
+        'Anon and Taki both did everything they could to express their feelings for each other.',
+        'Yet whenever their bond grew closer, fear of being noticed forced them to stop.',
+        'Day after day, they seemed to drift nearer, yet nothing ever truly changed.',
+      ],
+      bad: [
+        'In the end, their affectionate moments were caught red-handed by the others.',
+        'Facing the disappointed gazes around them, they could only bow their heads and kneel in apology.',
+        'Perhaps for quite a while, the two of them won’t share any intimate moments again......',
+      ],
+      perfect: [
+        'As their feelings grew ever warmer, Anon and Taki finally stopped hiding what was in their hearts.',
+        'This time, uncaring of anyone else’s gaze, they chose to walk through life hand in hand.',
+        'With everyone as their witness, the two exchanged their vows and became each other’s most cherished partner for life.',
+      ],
+    },
     preloadLoading: 'Loading assets...',
     preloadComplete: 'Assets loaded, ready to play!',
-    themeDark: 'Switch to Dark Theme',
-    themeLight: 'Switch to Light Theme',
+    horrorToggleOn: 'Hidden Ending: ON',
+    horrorToggleOff: 'Hidden Ending: OFF',
+    cheatBtn: 'Cheat Codes',
+    creditsBtn: 'Credits',
+    creditsTitle: 'Credits',
+    creditsSubtitle: 'Staff & Illustrators • Click any QR code to zoom',
+    creditsRoleProducer: 'Producer',
+    creditsRoleLeadArt: 'Sprites & Normal End',
+    creditsRolePerfect: 'Perfect End Artist',
+    creditsRoleBad: 'Bad End Artist',
+    creditsRoleSprite: 'Sprite Artist',
+    creditsZoomHint: 'Click anywhere to close',
+    cheatModalTitle: 'Enter Cheat Codes',
+    confirmBtn: 'Confirm',
+    cheatCodePlaceholder: 'Enter cheat code',
+    cheatBadgeInvincible: '🛡️ UMITAKI (INVINCIBLE)',
+    dockPreferencesLabel: 'System Preferences',
+    dockMissionLabel: 'Game Controls & Guide',
+    endRestoreHint: 'Click anywhere to return to results',
+    dragWindowHint: 'Drag to move window',
+    viewBgBtn: 'View ending artwork',
+    backToMenuBtn: 'Main Menu',
+    exitConfirmTitle: 'Leave Game?',
+    exitConfirmMsg: 'Leave this game? Your current progress and score will be lost.',
+    exitCancelBtn: 'Keep Playing',
+    exitConfirmBtn: 'Leave',
+    cheatNoLeaderboardNote: '(Cheat mode — not recorded on leaderboard)',
+    cheatResultSuccessTitle: 'Cheat Activated!',
+    cheatResultFailTitle: 'Invalid Cheat Code',
+    cheatResultInvincibleMsg: '🛡️ UMITAKI (Invincible Mode) activated!',
+    cheatResultSpeedMsg: '⚡ {bpm}BPM ({mult}x speed) activated!',
+    cheatResultFailMsg: 'The entered cheat code is invalid. Please try again.',
+    horrorReturnBtn: 'Return to Title',
+    horrorDialogues: [
+      'Do you think this is funny?',
+      'Using cheat codes, going to any lengths,',
+      'toying with our feelings,',
+      'watching us kiss endlessly...',
+      'All just for your high score?',
+      'Do you think this is funny?',
+      'Do you think this is funny?',
+      'Do you think this is funny?',
+    ],
   },
 };
 
@@ -1400,7 +1871,9 @@ class LanguageManager {
       };
       const label = tooltips[lang] || '切換語言 Language';
       this.toggleBtn.setAttribute('title', label);
+      this.toggleBtn.setAttribute('data-tooltip', label);
       this.toggleBtn.setAttribute('aria-label', label);
+      window.hoverTooltip?.refresh(this.toggleBtn, label);
     }
 
     // 3. Update text content
@@ -1427,11 +1900,34 @@ class LanguageManager {
       const val = this.get(key);
       if (val !== undefined) {
         el.setAttribute('title', val);
+        el.setAttribute('data-tooltip', val);
         if (el.hasAttribute('aria-label')) {
           el.setAttribute('aria-label', val);
         }
+        window.hoverTooltip?.refresh(el, val);
       }
     });
+
+    // 5b. Update aria-label only elements
+    document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-aria');
+      const val = this.get(key);
+      if (val !== undefined) {
+        el.setAttribute('aria-label', val);
+      }
+    });
+
+    // 5c. Update cover start button artwork (TC / SC / EN)
+    const coverBtnAssets = {
+      tc: { def: 'Pics/start_game_button_2.png', hover: 'Pics/start_game_button_1.png' },
+      sc: { def: 'Pics/start_game_button_sc_2.png', hover: 'Pics/start_game_button_sc_1.png' },
+      en: { def: 'Pics/start_game_button_en_2.png', hover: 'Pics/start_game_button_en_1.png' },
+    };
+    const btnSet = coverBtnAssets[lang] || coverBtnAssets.tc;
+    const coverBtnDefault = document.querySelector('#cover-start-btn .cover-start-btn__img--default');
+    const coverBtnHover = document.querySelector('#cover-start-btn .cover-start-btn__img--hover');
+    if (coverBtnDefault) coverBtnDefault.src = btnSet.def;
+    if (coverBtnHover) coverBtnHover.src = btnSet.hover;
 
     // 6. Notify observers
     if (notify) {
@@ -1463,11 +1959,13 @@ class EndPanelController {
   constructor() {
     this.panel = document.getElementById('end-panel');
     this.header = document.getElementById('end-panel-header');
-    this.collapseBtn = document.getElementById('end-collapse-btn');
-    this.collapseIcon = document.getElementById('end-collapse-icon');
     this.content = document.getElementById('end-panel-content');
+    this.viewBgBtn = document.getElementById('end-view-bg-btn');
+    this.restoreHint = document.getElementById('end-restore-hint');
+    this.endScreen = document.getElementById('end-screen');
 
-    this.isCollapsed = false;
+    this.isViewingBg = false;
+    this._restoreHintTimer = null;
     this.currentX = 0;
     this.currentY = 0;
     this.isDragging = false;
@@ -1480,45 +1978,74 @@ class EndPanelController {
     this._bind();
   }
 
-  reset() {
-    this.isCollapsed = false;
-    this.currentX = 0;
-    this.currentY = 0;
-    if (this.panel) {
-      this.panel.classList.remove('panel--end--collapsed');
-      this.panel.classList.remove('is-dragging');
-      this.panel.style.transform = '';
-    }
-    if (this.collapseIcon) {
-      this.collapseIcon.textContent = '−';
+  _clearRestoreHintTimer() {
+    if (this._restoreHintTimer) {
+      clearTimeout(this._restoreHintTimer);
+      this._restoreHintTimer = null;
     }
   }
 
-  toggleCollapse() {
-    this.isCollapsed = !this.isCollapsed;
+  reset() {
+    this.isViewingBg = false;
+    this._clearRestoreHintTimer();
+    this.currentX = 0;
+    this.currentY = 0;
     if (this.panel) {
-      this.panel.classList.toggle('panel--end--collapsed', this.isCollapsed);
+      this.panel.classList.remove('panel--hidden-for-bg');
+      this.panel.classList.remove('is-dragging');
+      this.panel.style.transform = '';
     }
-    if (this.collapseIcon) {
-      this.collapseIcon.textContent = this.isCollapsed ? '+' : '−';
+    if (this.endScreen) {
+      this.endScreen.classList.remove('is-viewing-bg');
+    }
+    document.body.classList.remove('is-viewing-end-bg');
+    if (this.restoreHint) {
+      this.restoreHint.classList.remove('is-visible');
+    }
+  }
+
+  toggleViewBg(force) {
+    this.isViewingBg = typeof force === 'boolean' ? force : !this.isViewingBg;
+    if (this.endScreen) {
+      this.endScreen.classList.toggle('is-viewing-bg', this.isViewingBg);
+    }
+    document.body.classList.toggle('is-viewing-end-bg', this.isViewingBg);
+    if (this.panel) {
+      this.panel.classList.toggle('panel--hidden-for-bg', this.isViewingBg);
+    }
+    this._clearRestoreHintTimer();
+    if (this.restoreHint) {
+      this.restoreHint.classList.toggle('is-visible', this.isViewingBg);
+      if (this.isViewingBg) {
+        this._restoreHintTimer = setTimeout(() => {
+          this._restoreHintTimer = null;
+          this.restoreHint?.classList.remove('is-visible');
+        }, 3000);
+      }
     }
   }
 
   _bind() {
     if (!this.panel) return;
 
-    // Toggle collapse button click
-    this.collapseBtn?.addEventListener('click', (e) => {
+    // Eye button: Toggle viewing background image
+    this.viewBgBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.toggleCollapse();
+      this.toggleViewBg();
     });
 
-    // If collapsed, clicking anywhere on the mini pill expands it (unless it was a drag)
-    this.panel.addEventListener('click', (e) => {
-      if (this.isCollapsed && this.dragDistance < 6) {
-        if (!e.target.closest('button')) {
-          this.toggleCollapse();
-        }
+    // When viewing background, clicking anywhere on the end screen restores the settlement panel
+    this.endScreen?.addEventListener('click', (e) => {
+      if (this.isViewingBg) {
+        e.stopPropagation();
+        this.toggleViewBg(false);
+      }
+    });
+
+    this.restoreHint?.addEventListener('click', (e) => {
+      if (this.isViewingBg) {
+        e.stopPropagation();
+        this.toggleViewBg(false);
       }
     });
 
@@ -1586,6 +2113,7 @@ class EndPanelController {
 class UIManager {
   constructor() {
     this.screens = {
+      cover: document.getElementById('cover-screen'),
       start: document.getElementById('start-screen'),
       game: document.getElementById('game-screen'),
       end: document.getElementById('end-screen'),
@@ -1600,24 +2128,89 @@ class UIManager {
     this.bossWarningText = document.getElementById('boss-warning-text');
     this.kissBtn = document.getElementById('kiss-btn');
     this.playerNameInput = document.getElementById('player-name-input');
+    this.cheatModal = document.getElementById('cheat-modal');
+    this.cheatCodeInput = document.getElementById('cheat-code-input');
+    this.cheatResultModal = document.getElementById('cheat-result-modal');
+    this.cheatResultPanel = document.getElementById('cheat-result-panel');
+    this.cheatResultIcon = document.getElementById('cheat-result-icon');
+    this.cheatResultSvgSuccess = document.getElementById('cheat-result-svg-success');
+    this.cheatResultSvgError = document.getElementById('cheat-result-svg-error');
+    this.cheatResultTitle = document.getElementById('cheat-result-title');
+    this.cheatResultMessage = document.getElementById('cheat-result-message');
+    this.cheatResultOkBtn = document.getElementById('cheat-result-ok-btn');
+    this.hudCheatBadge = document.getElementById('hud-cheat-badge');
     this.endingOverlay = document.getElementById('ending-overlay');
     this.endingOverlayImage = document.getElementById('ending-overlay-image');
+    this.endingStoryLayer = document.getElementById('ending-story-layer');
+    this.endingStoryLines = [
+      document.getElementById('ending-story-line-1'),
+      document.getElementById('ending-story-line-2'),
+      document.getElementById('ending-story-line-3'),
+    ];
     this.gameplayHelp = document.getElementById('gameplay-help-container');
     this.rulesModal = document.getElementById('rules-modal');
+    this.creditsModal = document.getElementById('credits-modal');
+    this.creditsQrZoom = document.getElementById('credits-qr-zoom');
+    this.creditsQrZoomImg = document.getElementById('credits-qr-zoom-img');
+    this.creditsQrZoomLabel = document.getElementById('credits-qr-zoom-label');
+    this.exitConfirmModal = document.getElementById('exit-confirm-modal');
     this.lastBossState = 'IDLE';
     this.lastEndData = null;
+    this.lastCheats = null;
     this.endPanelController = new EndPanelController();
   }
 
   showScreen(name) {
+    if (this._closeNameModalTimer) {
+      clearTimeout(this._closeNameModalTimer);
+      this._closeNameModalTimer = null;
+    }
+    this.screens.start?.classList.remove('is-closing');
+
     Object.values(this.screens).forEach((el) => el?.classList.remove('screen--active'));
+    if (name === 'start') {
+      this.screens.cover?.classList.add('screen--active', 'is-modal-open');
+    } else {
+      this.screens.cover?.classList.remove('is-modal-open');
+    }
     this.screens[name]?.classList.add('screen--active');
 
-    // "?" gameplay help button is only active during gameplay screen
+    // Symmetrical HUD Dock: Help & Rules in-game / end screen; hidden on cover & start modal
     if (this.gameplayHelp) {
-      this.gameplayHelp.hidden = name !== 'game';
+      this.gameplayHelp.hidden = (name === 'cover' || name === 'start');
       this.gameplayHelp.classList.remove('is-active');
+      const exitBtn = document.getElementById('gameplay-exit-btn');
+      const divider = this.gameplayHelp.querySelector('.dock-divider');
+      if (exitBtn) {
+        exitBtn.style.display = (name === 'start' || name === 'cover') ? 'none' : 'inline-flex';
+      }
+      if (divider) {
+        divider.style.display = (name === 'start' || name === 'cover') ? 'none' : 'block';
+      }
     }
+  }
+
+  closeNameModal() {
+    const startScreen = this.screens.start;
+    if (!startScreen?.classList.contains('screen--active') || startScreen.classList.contains('is-closing')) {
+      return;
+    }
+
+    this.screens.cover?.classList.add('screen--active', 'is-modal-open');
+    startScreen.classList.add('is-closing');
+
+    if (this._closeNameModalTimer) {
+      clearTimeout(this._closeNameModalTimer);
+    }
+    this._closeNameModalTimer = setTimeout(() => {
+      this._closeNameModalTimer = null;
+      startScreen.classList.remove('screen--active', 'is-closing');
+      this.screens.cover?.classList.remove('is-modal-open');
+      if (this.gameplayHelp) {
+        this.gameplayHelp.hidden = true;
+        this.gameplayHelp.classList.remove('is-active');
+      }
+    }, 350);
   }
 
   openRules() {
@@ -1628,11 +2221,52 @@ class UIManager {
     this.rulesModal?.close();
   }
 
+  openCredits() {
+    this.closeCreditsQrZoom();
+    this.creditsModal?.showModal();
+  }
+
+  closeCredits() {
+    this.closeCreditsQrZoom();
+    this.creditsModal?.close();
+  }
+
+  openCreditsQrZoom(src, label) {
+    if (!this.creditsQrZoom || !this.creditsQrZoomImg || !src) return;
+    this.creditsQrZoomImg.src = src;
+    if (this.creditsQrZoomLabel) this.creditsQrZoomLabel.textContent = label || '';
+    this.creditsQrZoom.hidden = false;
+  }
+
+  closeCreditsQrZoom() {
+    if (!this.creditsQrZoom) return;
+    this.creditsQrZoom.hidden = true;
+    if (this.creditsQrZoomImg) this.creditsQrZoomImg.src = '';
+  }
+
+  openExitConfirm() {
+    if (!this.exitConfirmModal || this.exitConfirmModal.open) return;
+    this.exitConfirmModal.showModal();
+    document.getElementById('exit-cancel-btn')?.focus();
+  }
+
+  closeExitConfirm() {
+    if (this.exitConfirmModal?.open) {
+      this.exitConfirmModal.close();
+    }
+  }
+
   updateHUD({ playerName, score, kissCount, timer }) {
     if (playerName !== undefined && this.hud.playerName) this.hud.playerName.textContent = playerName;
     if (kissCount !== undefined && this.hud.kissCount) this.hud.kissCount.textContent = kissCount;
     if (score !== undefined && this.hud.score) this.hud.score.textContent = score;
-    if (timer !== undefined && this.hud.timer) this.hud.timer.textContent = timer;
+    if (timer !== undefined && this.hud.timer) {
+      this.hud.timer.textContent = timer;
+      const timeItem = this.hud.timer.closest('.hud__item');
+      if (timeItem) {
+        timeItem.classList.toggle('is-urgent', timer <= 10 && timer > 0);
+      }
+    }
   }
 
   updateBossWarning(state) {
@@ -1640,21 +2274,30 @@ class UIManager {
     this.lastBossState = state;
     const lm = window.langManager;
     const labels = {
-      IDLE: lm ? lm.get('bossWarningIdle') : 'Boss Idle',
-      PREPARE: lm ? lm.get('bossWarningPrepare') : '⚠ Boss Preparing!',
-      LOOKING: lm ? lm.get('bossWarningLooking') : '👀 Boss Looking!',
+      IDLE: lm ? lm.get('bossWarningIdle') : 'Rehearsing',
+      PREPARE: lm ? lm.get('bossWarningPrepare') : '⚠ Turning!',
+      LOOKING: lm ? lm.get('bossWarningLooking') : '👀 Watching!',
       CAUGHT: lm ? lm.get('bossWarningCaught') : 'Caught!',
     };
     this.bossWarning.className = 'boss-warning boss-warning--' + state.toLowerCase();
     if (this.bossWarningText) {
       this.bossWarningText.textContent = labels[state] || state;
     }
+    if (this.screens.game) {
+      this.screens.game.setAttribute('data-boss-state', state.toLowerCase());
+    }
   }
 
   onLanguageChange() {
     this.updateBossWarning(this.lastBossState || 'IDLE');
+    if (this.lastCheats) {
+      this.updateHUDCheatBadge(this.lastCheats);
+    }
     if (this.screens.end?.classList.contains('screen--active') && this.lastEndData) {
-      document.getElementById('end-message').textContent = getEndingMessage(this.lastEndData.ending);
+      document.getElementById('end-message').textContent = getEndingMessage(
+        this.lastEndData.ending,
+        this.lastEndData.cheatsUsed
+      );
     }
   }
 
@@ -1666,16 +2309,47 @@ class UIManager {
     this.kissBtn?.classList.toggle('is-active', active);
   }
 
-  showEndScreen({ playerName, score, kissCount, ending }) {
-    this.lastEndData = { playerName, score, kissCount, ending };
+  showEndScreen({ playerName, score, kissCount, ending, cheatsUsed = false }) {
+    this.lastEndData = { playerName, score, kissCount, ending, cheatsUsed };
     document.getElementById('end-title').textContent = ending;
-    document.getElementById('end-message').textContent = getEndingMessage(ending);
+    document.getElementById('end-message').textContent = getEndingMessage(ending, cheatsUsed);
     document.getElementById('end-player-name').textContent = playerName;
     document.getElementById('end-score').textContent = score;
     const endKissEl = document.getElementById('end-kiss-count');
     if (endKissEl && kissCount !== undefined) {
       endKissEl.textContent = kissCount;
     }
+
+    const rankBadge = document.getElementById('end-rank-badge');
+    if (rankBadge) {
+      let grade = 'C';
+      let gradeClass = 'rank--c';
+      if (ending === 'BAD END') {
+        grade = 'BUSTED';
+        gradeClass = 'rank--busted';
+      } else if (score >= 500) {
+        grade = 'S+';
+        gradeClass = 'rank--s-plus';
+      } else if (score >= 400) {
+        grade = 'S';
+        gradeClass = 'rank--s';
+      } else if (score >= 300) {
+        grade = 'A';
+        gradeClass = 'rank--a';
+      } else if (score >= 150) {
+        grade = 'B';
+        gradeClass = 'rank--b';
+      }
+      rankBadge.textContent = grade;
+      rankBadge.className = 'end-rank-badge ' + gradeClass;
+    }
+
+    const endPanel = document.getElementById('end-panel');
+    if (endPanel) {
+      const endingSlug = (ending || '').toLowerCase().replace(/\s+/g, '-');
+      endPanel.setAttribute('data-ending', endingSlug);
+    }
+
     this.endPanelController?.reset();
     this.showScreen('end');
   }
@@ -1689,33 +2363,132 @@ class UIManager {
     if (this.playerNameInput) this.playerNameInput.value = '';
   }
 
-  showEndingOverlay(src) {
+  openCheatModal() {
+    if (this.cheatCodeInput) this.cheatCodeInput.value = '';
+    this.cheatModal?.showModal();
+    this.cheatCodeInput?.focus();
+  }
+
+  closeCheatModal() {
+    if (this.cheatCodeInput) this.cheatCodeInput.value = '';
+    this.cheatModal?.close();
+  }
+
+  openCheatResultModal(success, message) {
+    const lm = window.langManager;
+    if (this.cheatResultPanel) {
+      this.cheatResultPanel.classList.toggle('is-success', success);
+      this.cheatResultPanel.classList.toggle('is-error', !success);
+    }
+    if (this.cheatResultIcon) {
+      this.cheatResultIcon.classList.toggle('modal-header__icon--success', success);
+      this.cheatResultIcon.classList.toggle('modal-header__icon--danger', !success);
+    }
+    if (this.cheatResultSvgSuccess) this.cheatResultSvgSuccess.hidden = !success;
+    if (this.cheatResultSvgError) this.cheatResultSvgError.hidden = success;
+    if (this.cheatResultTitle) {
+      this.cheatResultTitle.textContent = lm
+        ? lm.get(success ? 'cheatResultSuccessTitle' : 'cheatResultFailTitle')
+        : (success ? '秘籍生效！' : '秘籍無效');
+    }
+    if (this.cheatResultMessage) {
+      this.cheatResultMessage.textContent = message;
+    }
+    this.cheatResultModal?.showModal();
+    this.cheatResultOkBtn?.focus();
+  }
+
+  closeCheatResultModal() {
+    this.cheatResultModal?.close();
+  }
+
+  getCheatCodeInput() {
+    return this.cheatCodeInput?.value.trim() || '';
+  }
+
+  clearCheatCodeInput() {
+    if (this.cheatCodeInput) this.cheatCodeInput.value = '';
+  }
+
+  updateHUDCheatBadge(cheats) {
+    this.lastCheats = cheats;
+    if (!this.hudCheatBadge) return;
+    const { speedBpm, customSpeedMultiplier, invincible } = cheats || {};
+    const hasSpeed = Boolean(customSpeedMultiplier && customSpeedMultiplier > 0);
+    const hasInvincible = Boolean(invincible);
+    const lm = window.langManager;
+
+    if (hasSpeed && hasInvincible) {
+      this.hudCheatBadge.hidden = false;
+      this.hudCheatBadge.textContent = `⚡ ${speedBpm}BPM (${customSpeedMultiplier}x) | 🛡️ UMITAKI`;
+    } else if (hasSpeed) {
+      this.hudCheatBadge.hidden = false;
+      this.hudCheatBadge.textContent = `⚡ ${speedBpm}BPM (${customSpeedMultiplier}x)`;
+    } else if (hasInvincible) {
+      this.hudCheatBadge.hidden = false;
+      const invincibleLabel = lm ? lm.get('cheatBadgeInvincible') : '🛡️ UMITAKI (無敵)';
+      this.hudCheatBadge.textContent = invincibleLabel;
+    } else {
+      this.hudCheatBadge.hidden = true;
+      this.hudCheatBadge.textContent = '';
+    }
+  }
+
+  showEndingOverlay(src, { fadeIn = false, horrorFadeIn = false } = {}) {
     if (this.gameplayHelp) {
       this.gameplayHelp.hidden = true;
       this.gameplayHelp.classList.remove('is-active');
     }
     if (!this.endingOverlay || !this.endingOverlayImage) return;
     this.endingOverlayImage.src = src;
+    this.endingOverlay.classList.remove('is-fading-in', 'is-horror-fade-in');
     this.endingOverlay.hidden = false;
+    if (fadeIn || horrorFadeIn) {
+      void this.endingOverlay.offsetWidth;
+      if (fadeIn) this.endingOverlay.classList.add('is-fading-in');
+      if (horrorFadeIn) this.endingOverlay.classList.add('is-horror-fade-in');
+    }
+  }
+
+  setEndingStoryLines(lines = [], visibleCount = 0) {
+    if (!this.endingStoryLayer) return;
+    if (!lines.length) {
+      this.clearEndingStory();
+      return;
+    }
+    this.endingStoryLayer.hidden = false;
+    this.endingStoryLines.forEach((el, idx) => {
+      if (!el) return;
+      el.textContent = lines[idx] || '';
+      const shouldShow = idx < visibleCount && Boolean(lines[idx]);
+      el.classList.toggle('is-visible', shouldShow);
+    });
+  }
+
+  clearEndingStory() {
+    if (this.endingStoryLayer) {
+      this.endingStoryLayer.hidden = true;
+    }
+    this.endingStoryLines.forEach((el) => {
+      if (!el) return;
+      el.textContent = '';
+      el.classList.remove('is-visible');
+    });
   }
 
   hideEndingOverlay() {
+    this.clearEndingStory();
     if (!this.endingOverlay) return;
+    this.endingOverlay.classList.remove('is-fading-in', 'is-horror-fade-in');
     this.endingOverlay.hidden = true;
     if (this.endingOverlayImage) this.endingOverlayImage.src = '';
   }
 }
 
-function getEndingMessage(ending) {
+function getEndingMessage(ending, cheatsUsed = false) {
   const lm = window.langManager;
-  if (ending === 'BAD END') {
-    return lm ? lm.get('endingBad') : '被老闆發現了！下次小心一點。';
-  }
-  if (ending === 'NORMAL END') {
-    return lm ? lm.get('endingNormal') : '安全過關，但親吻次數還不夠多。';
-  }
-  if (ending === 'GOOD END') {
-    return lm ? lm.get('endingGood') : '完美過關！你是辦公室情場高手！';
+  if (cheatsUsed && ending !== 'BAD END') {
+    return lm ? lm.get('cheatNoLeaderboardNote') : '（作弊模式不計入排行榜）';
   }
   return '';
 }
@@ -1727,44 +2500,51 @@ function escapeHtml(str) {
 }
 
 /* =============================================================================
- * THEME MANAGER
+ * HORROR ENDING TOGGLE MANAGER (Happy 😊 = OFF, Devil 😈 = ON)
  * ============================================================================= */
 
-class ThemeManager {
+class HorrorEndingToggleManager {
   constructor() {
-    this.storageKey = 'officeAffairTheme';
-    this.toggleBtn = document.getElementById('theme-toggle-btn');
-    this.iconEl = document.getElementById('theme-toggle-icon');
+    this.storageKey = 'officeAffairHorrorEnding';
+    this.toggleBtn = document.getElementById('horror-toggle-btn');
+    this.iconEl = document.getElementById('horror-toggle-icon');
 
-    this.currentTheme = this._getInitialTheme();
-    this.applyTheme(this.currentTheme);
+    this.enabled = this._getInitialState();
+    this.applyState(this.enabled);
     this._bindEvents();
   }
 
-  _getInitialTheme() {
+  _getInitialState() {
     try {
       const saved = localStorage.getItem(this.storageKey);
-      if (saved === 'light' || saved === 'dark') return saved;
+      if (saved === 'on') return true;
+      if (saved === 'off') return false;
     } catch (e) {
       /* ignore */
     }
-    return 'dark';
+    return true;
   }
 
-  applyTheme(theme) {
-    this.currentTheme = theme;
-    const isLight = theme === 'light';
+  isEnabled() {
+    return this.enabled;
+  }
 
-    document.documentElement.classList.toggle('theme-light', isLight);
-    document.body.classList.toggle('theme-light', isLight);
+  applyState(enabled) {
+    this.enabled = Boolean(enabled);
 
     if (this.iconEl) {
-      this.iconEl.textContent = isLight ? '🌙' : '☀️';
+      this.iconEl.innerHTML = this.enabled
+        ? '<svg class="horror-svg horror-svg--devil" width="18" height="18" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges"><rect x="2" y="1" width="2" height="2"/><rect x="3" y="3" width="2" height="1"/><rect x="12" y="1" width="2" height="2"/><rect x="11" y="3" width="2" height="1"/><rect x="5" y="3" width="6" height="1"/><rect x="3" y="4" width="2" height="1"/><rect x="11" y="4" width="2" height="1"/><rect x="2" y="5" width="1" height="6"/><rect x="13" y="5" width="1" height="6"/><rect x="3" y="11" width="1" height="2"/><rect x="12" y="11" width="1" height="2"/><rect x="4" y="13" width="2" height="1"/><rect x="10" y="13" width="2" height="1"/><rect x="6" y="14" width="4" height="1"/><rect x="4" y="6" width="1" height="1"/><rect x="5" y="7" width="2" height="2"/><rect x="11" y="6" width="1" height="1"/><rect x="9" y="7" width="2" height="2"/><rect x="5" y="10" width="1" height="1"/><rect x="10" y="10" width="1" height="1"/><rect x="6" y="11" width="4" height="1"/></svg>'
+        : '<svg class="horror-svg horror-svg--happy" width="18" height="18" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges"><rect x="5" y="2" width="6" height="1"/><rect x="3" y="3" width="2" height="1"/><rect x="11" y="3" width="2" height="1"/><rect x="2" y="4" width="1" height="8"/><rect x="13" y="4" width="1" height="8"/><rect x="3" y="12" width="2" height="1"/><rect x="11" y="12" width="2" height="1"/><rect x="5" y="13" width="6" height="1"/><rect x="4" y="7" width="1" height="1"/><rect x="5" y="6" width="1" height="1"/><rect x="6" y="7" width="1" height="1"/><rect x="9" y="7" width="1" height="1"/><rect x="10" y="6" width="1" height="1"/><rect x="11" y="7" width="1" height="1"/><rect x="5" y="10" width="1" height="1"/><rect x="10" y="10" width="1" height="1"/><rect x="6" y="11" width="4" height="1"/></svg>';
+    }
+    if (this.toggleBtn) {
+      this.toggleBtn.classList.toggle('is-devil', this.enabled);
+      this.toggleBtn.setAttribute('aria-pressed', String(this.enabled));
     }
     this.updateTitle();
 
     try {
-      localStorage.setItem(this.storageKey, theme);
+      localStorage.setItem(this.storageKey, this.enabled ? 'on' : 'off');
     } catch (e) {
       /* ignore */
     }
@@ -1772,16 +2552,17 @@ class ThemeManager {
 
   updateTitle() {
     if (!this.toggleBtn) return;
-    const isLight = this.currentTheme === 'light';
-    const key = isLight ? 'themeDark' : 'themeLight';
-    const label = window.langManager ? window.langManager.get(key) : (isLight ? '切換為 Dark 背景' : '切換為 Light 背景');
+    const key = this.enabled ? 'horrorToggleOn' : 'horrorToggleOff';
+    const fallback = this.enabled ? '開啟隱藏結局' : '關閉隱藏結局';
+    const label = window.langManager ? window.langManager.get(key) : fallback;
     this.toggleBtn.setAttribute('aria-label', label);
     this.toggleBtn.setAttribute('title', label);
+    this.toggleBtn.setAttribute('data-tooltip', label);
+    window.hoverTooltip?.refresh(this.toggleBtn, label);
   }
 
-  toggleTheme() {
-    const nextTheme = this.currentTheme === 'light' ? 'dark' : 'light';
-    this.applyTheme(nextTheme);
+  toggle() {
+    this.applyState(!this.enabled);
   }
 
   _bindEvents() {
@@ -1789,8 +2570,130 @@ class ThemeManager {
     this.toggleBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.toggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.toggleTheme();
+      this.toggle();
     });
+  }
+}
+
+/* =============================================================================
+ * GLOBAL 1-SECOND HOVER TOOLTIP MANAGER
+ * ============================================================================= */
+
+class HoverTooltipManager {
+  constructor(delayMs = 1000) {
+    this.delayMs = delayMs;
+    this._timerId = null;
+    this._activeTarget = null;
+    this.el = document.createElement('div');
+    this.el.id = 'ui-hover-tooltip';
+    this.el.className = 'ui-hover-tooltip';
+    this.el.setAttribute('role', 'tooltip');
+    this.el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(this.el);
+
+    this._bindEvents();
+  }
+
+  _getText(target) {
+    if (!target) return '';
+    const rawTitle = target.getAttribute('title');
+    if (rawTitle) {
+      target.setAttribute('data-tooltip', rawTitle);
+      target.removeAttribute('title');
+      return rawTitle.trim();
+    }
+    return (target.getAttribute('data-tooltip') || '').trim();
+  }
+
+  refresh(target, newText) {
+    if (!target) return;
+    if (newText !== undefined) {
+      target.setAttribute('data-tooltip', newText);
+      target.removeAttribute('title');
+    }
+    if (this._activeTarget === target && this.el.classList.contains('is-visible')) {
+      const text = this._getText(target);
+      if (text) {
+        this.el.textContent = text;
+        this._position(target);
+      } else {
+        this.hide();
+      }
+    }
+  }
+
+  _position(target) {
+    const rect = target.getBoundingClientRect();
+    const pad = 8;
+    const gap = 8;
+    const tipRect = this.el.getBoundingClientRect();
+
+    let left = rect.left + rect.width / 2 - tipRect.width / 2;
+    left = Math.max(pad, Math.min(window.innerWidth - tipRect.width - pad, left));
+
+    let top = rect.top - tipRect.height - gap;
+    if (top < pad) {
+      top = rect.bottom + gap;
+    }
+    top = Math.max(pad, Math.min(window.innerHeight - tipRect.height - pad, top));
+
+    this.el.style.left = `${Math.round(left)}px`;
+    this.el.style.top = `${Math.round(top)}px`;
+  }
+
+  _show(target) {
+    if (!target || !target.isConnected) return;
+    const text = this._getText(target);
+    if (!text) return;
+    this.el.textContent = text;
+    this.el.setAttribute('aria-hidden', 'false');
+    this.el.classList.add('is-visible');
+    this._position(target);
+  }
+
+  hide() {
+    if (this._timerId) {
+      clearTimeout(this._timerId);
+      this._timerId = null;
+    }
+    this._activeTarget = null;
+    this.el.classList.remove('is-visible');
+    this.el.setAttribute('aria-hidden', 'true');
+  }
+
+  _bindEvents() {
+    document.addEventListener('pointerover', (e) => {
+      if (e.pointerType === 'touch') return;
+      const target = e.target?.closest?.('[title], [data-tooltip]');
+      if (!target) return;
+      if (target === this._activeTarget) return;
+
+      const text = this._getText(target);
+      if (!text) return;
+
+      this.hide();
+      this._activeTarget = target;
+      this._timerId = setTimeout(() => {
+        this._timerId = null;
+        if (this._activeTarget === target) {
+          this._show(target);
+        }
+      }, this.delayMs);
+    });
+
+    document.addEventListener('pointerout', (e) => {
+      if (!this._activeTarget) return;
+      const related = e.relatedTarget;
+      if (related && this._activeTarget.contains(related)) return;
+      this.hide();
+    });
+
+    const cancel = () => this.hide();
+    document.addEventListener('pointerdown', cancel, true);
+    document.addEventListener('click', cancel, true);
+    window.addEventListener('scroll', cancel, true);
+    window.addEventListener('blur', cancel);
+    window.addEventListener('keydown', cancel);
   }
 }
 
@@ -1821,8 +2724,14 @@ class AssetPreloader {
       }
     }
     traverse(GAME_CONFIG.characterAssets);
-    set.add('Pics/bg.webp');
+    set.add('Pics/bg.webp?v=2');
     set.add('Pics/breath_01.webp');
+    set.add('Pics/start_game_button_1.png');
+    set.add('Pics/start_game_button_2.png');
+    set.add('Pics/start_game_button_sc_1.png');
+    set.add('Pics/start_game_button_sc_2.png');
+    set.add('Pics/start_game_button_en_1.png');
+    set.add('Pics/start_game_button_en_2.png');
     return Array.from(set);
   }
 
@@ -1861,6 +2770,162 @@ class AssetPreloader {
 }
 
 /* =============================================================================
+ * HORROR NOISE CONTROLLER — Topmost Full-Screen Progressive Static & Glitch
+ * ============================================================================= */
+
+class HorrorNoiseController {
+  constructor() {
+    this.canvas = document.getElementById('horror-noise-canvas');
+    this.ctx = this.canvas ? this.canvas.getContext('2d', { alpha: true }) : null;
+    this.bufferWidth = 320;
+    this.bufferHeight = 180;
+    this.step = 0; // 0..7
+    this.burst = 0; // 0..1 click glitch burst
+    this._running = false;
+    this._rafId = null;
+    this._lastBurstTime = 0;
+    this._imageData = null;
+
+    if (this.canvas && this.ctx) {
+      this.canvas.width = this.bufferWidth;
+      this.canvas.height = this.bufferHeight;
+      this._imageData = this.ctx.createImageData(this.bufferWidth, this.bufferHeight);
+    }
+  }
+
+  start(initialStep = 0) {
+    if (!this.canvas || !this.ctx) return;
+    this.step = initialStep;
+    this.burst = 0.45;
+    this._lastBurstTime = performance.now();
+    this.canvas.hidden = false;
+    if (!this._running) {
+      this._running = true;
+      this._loop();
+    }
+  }
+
+  setStep(stepIndex, withBurst = true) {
+    this.step = Math.max(0, Math.min(7, stepIndex));
+    if (withBurst) {
+      this.burst = 1;
+      this._lastBurstTime = performance.now();
+    }
+  }
+
+  stop() {
+    this._running = false;
+    if (this._rafId) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    if (this.ctx && this.canvas) {
+      this.ctx.clearRect(0, 0, this.bufferWidth, this.bufferHeight);
+      this.canvas.hidden = true;
+    }
+  }
+
+  _loop() {
+    if (!this._running) return;
+    this._renderFrame();
+    this._rafId = requestAnimationFrame(() => this._loop());
+  }
+
+  _renderFrame() {
+    if (!this.ctx || !this._imageData) return;
+
+    const now = performance.now();
+    if (this.burst > 0) {
+      const elapsed = now - this._lastBurstTime;
+      this.burst = Math.max(0, 1 - elapsed / 200);
+    }
+
+    const t = this.step / 7; // 0.0 -> 1.0 across 8 lines
+    const eff = Math.min(1, t + this.burst * 0.24);
+
+    const w = this.bufferWidth;
+    const h = this.bufferHeight;
+    const data = this._imageData.data;
+
+    const grainDensity = 0.10 + eff * 0.26;
+    const maxAlpha = 24 + eff * 62;
+    const redChance = 0.015 + Math.pow(t, 1.35) * 0.18 + this.burst * 0.07;
+
+    for (let y = 0; y < h; y++) {
+      const isScanline = (y & 1) === 1;
+      const rowOffset = y * w * 4;
+
+      for (let x = 0; x < w; x++) {
+        const idx = rowOffset + x * 4;
+        const roll = Math.random();
+
+        if (roll < grainDensity) {
+          const alpha = Math.floor(Math.random() * maxAlpha);
+          if (Math.random() < redChance) {
+            // Blood-crimson corrupted static grain
+            data[idx] = 175 + Math.floor(Math.random() * 80);
+            data[idx + 1] = Math.floor(Math.random() * 18);
+            data[idx + 2] = Math.floor(Math.random() * 24);
+            data[idx + 3] = Math.min(200, Math.floor(alpha * 1.1));
+          } else {
+            const lum = Math.random() < 0.55
+              ? Math.floor(150 + Math.random() * 105)
+              : Math.floor(Math.random() * 55);
+            data[idx] = lum;
+            data[idx + 1] = lum;
+            data[idx + 2] = lum;
+            data[idx + 3] = isScanline ? Math.min(210, alpha + 10) : alpha;
+          }
+        } else if (isScanline) {
+          // Subtle CRT scanline shadow across the whole screen
+          data[idx] = 0;
+          data[idx + 1] = 0;
+          data[idx + 2] = 0;
+          data[idx + 3] = Math.floor(8 + eff * 16);
+        } else {
+          data[idx] = 0;
+          data[idx + 1] = 0;
+          data[idx + 2] = 0;
+          data[idx + 3] = 0;
+        }
+      }
+    }
+
+    this.ctx.putImageData(this._imageData, 0, 0);
+
+    // Horizontal analog glitch / tear bands
+    const bandCount = Math.floor(1 + eff * 3.5 + this.burst * 2.5);
+    for (let b = 0; b < bandCount; b++) {
+      if (Math.random() > 0.38 + eff * 0.42) continue;
+      const bandY = Math.floor(Math.random() * h);
+      const bandH = 1 + Math.floor(Math.random() * (1 + eff * 3.5));
+      const isCrimsonBand = Math.random() < (0.16 + t * 0.42);
+      const bandAlpha = (0.035 + eff * 0.11) * Math.random();
+      this.ctx.fillStyle = isCrimsonBand
+        ? `rgba(220, 0, 18, ${bandAlpha.toFixed(3)})`
+        : `rgba(235, 235, 242, ${(bandAlpha * 0.8).toFixed(3)})`;
+      this.ctx.fillRect(0, bandY, w, bandH);
+    }
+
+    // Encroaching peripheral vignette on top layer
+    const innerRadius = w * (0.42 - t * 0.14);
+    const outerRadius = w * 0.74;
+    const grad = this.ctx.createRadialGradient(
+      w * 0.5,
+      h * 0.48,
+      Math.max(10, innerRadius),
+      w * 0.5,
+      h * 0.5,
+      outerRadius
+    );
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(1, `rgba(0, 0, 0, ${(0.12 + t * 0.30).toFixed(3)})`);
+    this.ctx.fillStyle = grad;
+    this.ctx.fillRect(0, 0, w, h);
+  }
+}
+
+/* =============================================================================
  * GAME MANAGER
  * ============================================================================= */
 
@@ -1868,8 +2933,8 @@ class GameManager {
   constructor() {
     this.langManager = new LanguageManager();
     window.langManager = this.langManager;
-    this.themeManager = new ThemeManager();
-    window.themeManager = this.themeManager;
+    this.horrorToggle = new HorrorEndingToggleManager();
+    window.horrorToggle = this.horrorToggle;
     this.ui = new UIManager();
     window.uiManager = this.ui;
     this.scoreSystem = new ScoreSystem();
@@ -1900,15 +2965,39 @@ class GameManager {
 
     this.timerSystem = null;
     this.playerName = '';
-    this.gamePhase = 'menu'; // menu | playing | caught | ending | ended
+    this.gamePhase = 'menu'; // menu | playing | caught | ending | ended | horror_intro | horror_dialogue | horror_blackout | horror_cg | horror_prompt
     this.wasCaught = false;
     this._overlayTimeoutId = null;
+    this._endingStep = 0;
+    this._endingType = 'normal';
+    this._endingUnlockAt = 0;
+    this._startSessionId = 0;
+    this._activeKissPointerId = null;
+    this._pauseReasons = new Set();
+    this.isPaused = false;
+    this.cheats = {
+      speedBpm: null,
+      customSpeedMultiplier: null,
+      invincible: false,
+    };
+
+    this.horrorNoise = new HorrorNoiseController();
+    this._horrorStep = 0;
+    this._horrorUnlockAt = 0;
+    this._horrorTimerId = null;
+    this._horrorJoltTimerId = null;
 
     this.langManager.onChange((lang) => {
-      this.themeManager.updateTitle();
+      this.horrorToggle.updateTitle();
       this.ui.onLanguageChange();
       if (this.leaderboard.modal?.open) {
         this.leaderboard.render(this.leaderboard.load());
+      }
+      if (this.gamePhase === 'horror_dialogue') {
+        this._renderHorrorDialogueStep(this._horrorStep, false);
+      }
+      if (this.gamePhase === 'ending') {
+        this.ui.setEndingStoryLines(this._getEndingStoryLines(this._endingType), this._endingStep);
       }
       if (this.preloader) {
         const startBtn = document.getElementById('start-btn');
@@ -1922,7 +3011,7 @@ class GameManager {
 
     this._initPreloader();
     this._bindEvents();
-    this.ui.showScreen('start');
+    this.ui.showScreen('cover');
     this.ui.updateBossWarning(GAME_CONFIG.bossStates.IDLE);
   }
 
@@ -1975,25 +3064,117 @@ class GameManager {
   }
 
   _bindEvents() {
+    // Cover screen → show name entry modal
+    document.getElementById('cover-start-btn')?.addEventListener('click', () => {
+      this.ui.showScreen('start');
+      this.ui.playerNameInput?.focus();
+    });
+
+    // Name modal close → smooth fade out back to cover
+    document.getElementById('name-modal-close-btn')?.addEventListener('click', () => {
+      this.ui.closeNameModal();
+    });
+
     document.getElementById('start-btn')?.addEventListener('click', () => {
       if (!this.preloader?.isDone) return;
       this.startGame();
     });
-    document.getElementById('restart-btn')?.addEventListener('click', () => this.returnToMenu());
+    document.getElementById('restart-btn')?.addEventListener('click', () => this.replayGame());
+    document.getElementById('end-menu-btn')?.addEventListener('click', () => this.returnToMenu());
     document.getElementById('view-leaderboard-btn')?.addEventListener('click', () => this.leaderboard.open());
     document.getElementById('end-leaderboard-btn')?.addEventListener('click', () => this.leaderboard.open());
     document.getElementById('close-leaderboard-btn')?.addEventListener('click', () => this.leaderboard.close());
     document.getElementById('clear-leaderboard-btn')?.addEventListener('click', () => this.leaderboard.clear());
 
     document.getElementById('rules-btn')?.addEventListener('click', () => this.ui.openRules());
+    document.getElementById('credits-modal-btn')?.addEventListener('click', () => this.ui.openCredits());
+    document.getElementById('close-credits-btn')?.addEventListener('click', () => this.ui.closeCredits());
+    this.ui.creditsModal?.addEventListener('click', (e) => {
+      if (e.target === this.ui.creditsModal) {
+        this.ui.closeCredits();
+      }
+    });
+    this.ui.creditsModal?.querySelectorAll('.credits-qr-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.ui.openCreditsQrZoom(btn.dataset.qrSrc, btn.dataset.qrLabel);
+      });
+    });
+    this.ui.creditsQrZoom?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.ui.closeCreditsQrZoom();
+    });
+    this.ui.creditsModal?.addEventListener('cancel', (e) => {
+      if (this.ui.creditsQrZoom && !this.ui.creditsQrZoom.hidden) {
+        e.preventDefault();
+        this.ui.closeCreditsQrZoom();
+      }
+    });
+    document.getElementById('gameplay-help-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.gamePhase === 'playing') {
+        this._pauseGame('rules');
+      }
+      this.ui.openRules();
+    });
     document.getElementById('close-rules-btn')?.addEventListener('click', () => this.ui.closeRules());
+    this.ui.rulesModal?.addEventListener('close', () => {
+      this._resumeGame('rules');
+    });
     document.getElementById('gameplay-exit-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (this.gamePhase === 'playing') {
+        this._pauseGame('exit');
+        this.ui.openExitConfirm();
+        return;
+      }
       this.returnToMenu();
+    });
+    document.getElementById('exit-cancel-btn')?.addEventListener('click', () => {
+      this.ui.closeExitConfirm();
+    });
+    document.getElementById('exit-confirm-btn')?.addEventListener('click', () => {
+      this.returnToMenu();
+    });
+    this.ui.exitConfirmModal?.addEventListener('click', (e) => {
+      if (e.target === this.ui.exitConfirmModal) {
+        this.ui.closeExitConfirm();
+      }
+    });
+    this.ui.exitConfirmModal?.addEventListener('close', () => {
+      this._resumeGame('exit');
     });
     this.ui.rulesModal?.addEventListener('click', (e) => {
       if (e.target === this.ui.rulesModal) {
         this.ui.closeRules();
+      }
+    });
+
+    document.getElementById('cheat-modal-btn')?.addEventListener('click', () => {
+      this.ui.openCheatModal();
+    });
+    document.getElementById('cheat-close-btn')?.addEventListener('click', () => {
+      this.ui.closeCheatModal();
+    });
+    document.getElementById('cheat-confirm-btn')?.addEventListener('click', () => {
+      this._applyCheatCode();
+    });
+    this.ui.cheatModal?.addEventListener('click', (e) => {
+      if (e.target === this.ui.cheatModal) {
+        this.ui.closeCheatModal();
+      }
+    });
+    document.getElementById('cheat-result-ok-btn')?.addEventListener('click', () => {
+      this.ui.closeCheatResultModal();
+    });
+    this.ui.cheatResultModal?.addEventListener('click', (e) => {
+      if (e.target === this.ui.cheatResultModal) {
+        this.ui.closeCheatResultModal();
+      }
+    });
+    this.ui.cheatResultModal?.addEventListener('close', () => {
+      if (this.ui.cheatModal?.open) {
+        this.ui.cheatCodeInput?.focus();
       }
     });
 
@@ -2005,28 +3186,51 @@ class GameManager {
 
     document.getElementById('ending-overlay')?.addEventListener('click', (e) => {
       if (
-        e.target.closest('#theme-toggle-btn') ||
+        e.target.closest('#horror-toggle-btn') ||
         e.target.closest('#lang-toggle-btn') ||
         e.target.closest('#gameplay-help-container')
       ) return;
       if (this.gamePhase === 'ending') {
-        this._clearOverlayTimer();
-        this._endGame(this.wasCaught);
+        if (Date.now() < this._endingUnlockAt) return;
+        this._advanceEndingSequence();
+      } else if (this.gamePhase === 'horror_cg') {
+        if (Date.now() < this._horrorUnlockAt) return;
+        this._showHorrorReturnPrompt();
       }
+    });
+
+    // Horror Hidden Ending: click anywhere with mouse / tap to advance the 8 lines
+    window.addEventListener('pointerdown', (e) => {
+      if (this.gamePhase !== 'horror_dialogue') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (Date.now() < this._horrorUnlockAt) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      this._advanceHorrorDialogue();
+    });
+
+    // Horror Hidden Ending: "返回開始頁面" popup button
+    document.getElementById('horror-return-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.returnToMenu();
     });
 
     const gameScreen = document.getElementById('game-screen');
     if (gameScreen) {
       gameScreen.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
-        if (this.gamePhase !== 'playing') return;
+        if (this.gamePhase !== 'playing' || this.isPaused) return;
+        if (this._activeKissPointerId !== null) return;
 
         // 限定只有遊戲畫面（office-scene）或 KISS 按鈕才可以按來觸發 kiss，點擊 HUD/Boss 狀態 bar 不觸發
         const isKissArea = e.target.closest('#office-scene') || e.target.closest('#kiss-btn');
         if (!isKissArea) return;
         if (e.target.closest('#gameplay-help-container')) return;
+        if (e.target.closest('.floating-dock')) return;
 
         e.preventDefault();
+        this._activeKissPointerId = e.pointerId;
         try {
           gameScreen.setPointerCapture(e.pointerId);
         } catch (err) {
@@ -2034,32 +3238,259 @@ class GameManager {
         }
         this._onKissStart();
       });
-      gameScreen.addEventListener('pointerup', (e) => {
+      const handlePointerEnd = (e) => {
+        if (this._activeKissPointerId === null || e.pointerId !== this._activeKissPointerId) return;
+        this._activeKissPointerId = null;
         if (gameScreen.hasPointerCapture?.(e.pointerId)) {
-          gameScreen.releasePointerCapture(e.pointerId);
+          try {
+            gameScreen.releasePointerCapture(e.pointerId);
+          } catch (err) {
+            /* ignore */
+          }
         }
         this._onKissStop();
-      });
-      gameScreen.addEventListener('pointercancel', () => this._onKissStop());
+      };
+      gameScreen.addEventListener('pointerup', handlePointerEnd);
+      gameScreen.addEventListener('pointercancel', handlePointerEnd);
     }
 
-    this.ui.playerNameInput?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        if (!this.preloader?.isDone) return;
-        this.startGame();
+    // Stop kissing on window blur; pause & resume automatically on tab switch
+    window.addEventListener('blur', () => {
+      if (this.gamePhase === 'playing') {
+        this._forceStopKiss();
       }
     });
+    document.addEventListener('visibilitychange', () => {
+      if (this.gamePhase !== 'playing') return;
+      if (document.hidden) {
+        this._pauseGame('visibility');
+      } else {
+        this._resumeGame('visibility');
+      }
+    });
+
+    // Menu & end-screen keyboard shortcuts (Enter / Space / Esc)
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || e.isComposing || e.keyCode === 229) return;
+      const anyModalOpen = Boolean(
+        this.leaderboard.modal?.open ||
+        this.ui.cheatModal?.open ||
+        this.ui.cheatResultModal?.open ||
+        this.ui.rulesModal?.open ||
+        this.ui.creditsModal?.open ||
+        this.ui.exitConfirmModal?.open
+      );
+      if (anyModalOpen) return;
+
+      const isStartActive = Boolean(this.ui.screens.start?.classList.contains('screen--active'));
+      const isCoverActive = Boolean(this.ui.screens.cover?.classList.contains('screen--active'));
+      const isEndActive = Boolean(this.ui.screens.end?.classList.contains('screen--active'));
+
+      // Esc closes the name-entry modal back to cover
+      if (e.key === 'Escape' && isStartActive) {
+        e.preventDefault();
+        this.ui.closeNameModal();
+        return;
+      }
+
+      // Esc while viewing ending artwork restores the settlement card
+      if (e.key === 'Escape' && isEndActive && this.ui.endPanelController?.isViewingBg) {
+        e.preventDefault();
+        this.ui.endPanelController.toggleViewBg(false);
+        return;
+      }
+
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+      // Ending narrative sequence: Space / Enter advances immediately to next line or settlement
+      if (this.gamePhase === 'ending' && (e.key === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        if (Date.now() >= this._endingUnlockAt) {
+          this._advanceEndingSequence();
+        }
+        return;
+      }
+
+      // Cover screen: Enter / Space opens name-entry modal
+      if (isCoverActive && !isStartActive && (e.key === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        this.ui.showScreen('start');
+        this.ui.playerNameInput?.focus();
+        return;
+      }
+
+      // End screen: Enter replays immediately (or restores card if viewing CG)
+      if (isEndActive && e.key === 'Enter') {
+        e.preventDefault();
+        if (this.ui.endPanelController?.isViewingBg) {
+          this.ui.endPanelController.toggleViewBg(false);
+        } else {
+          this.replayGame();
+        }
+      }
+    });
+
+    // Desktop keyboard support: Hold Spacebar to Kiss
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !e.repeat) {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (this.gamePhase === 'playing' && this.screens.game?.classList.contains('screen--active')) {
+          e.preventDefault();
+          this._onKissStart();
+        }
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space') {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (this.gamePhase === 'playing' && this.screens.game?.classList.contains('screen--active')) {
+          e.preventDefault();
+          this._onKissStop();
+        }
+      }
+    });
+
+    const bindSafeEnter = (inputEl, onConfirm) => {
+      if (!inputEl) return;
+      let isComposing = false;
+      let lastCompositionEndAt = 0;
+
+      inputEl.addEventListener('compositionstart', () => {
+        isComposing = true;
+      });
+      inputEl.addEventListener('compositionend', () => {
+        isComposing = false;
+        lastCompositionEndAt = performance.now();
+      });
+      inputEl.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        // 中文 / 日文輸入法組字中按 Enter 用來送出英文或選字，不觸發「確定」
+        if (e.isComposing || e.keyCode === 229 || isComposing || (performance.now() - lastCompositionEndAt < 50)) {
+          return;
+        }
+        onConfirm(e);
+      });
+    };
+
+    bindSafeEnter(this.ui.playerNameInput, () => {
+      if (!this.preloader?.isDone) return;
+      this.startGame();
+    });
+
+    bindSafeEnter(this.ui.cheatCodeInput, (e) => {
+      e.preventDefault();
+      this._applyCheatCode();
+    });
+  }
+
+  _applyCheatCode() {
+    const raw = this.ui.getCheatCodeInput();
+    const val = raw.trim().toLowerCase();
+    const lm = window.langManager;
+
+    let success = false;
+    let message = lm
+      ? lm.get('cheatResultFailMsg')
+      : '輸入的秘籍不正確，請確認後再試。';
+
+    // 嚴格單一密碼判定，必須分開輸入並按確定生效，絕不支援組合字串（如 umitaki300bpm）
+    if (val === 'umitaki') {
+      this.cheats.invincible = true;
+      this.bossStateMachine.setInvincible(true);
+      success = true;
+      message = lm
+        ? lm.get('cheatResultInvincibleMsg')
+        : '🛡️ UMITAKI（無敵模式）已開啟！';
+    } else {
+      const bpmMatch = val.match(/^(\d+)\s*bpm$/);
+      if (bpmMatch) {
+        const bpmNum = parseInt(bpmMatch[1], 10);
+        if (bpmNum > 0) {
+          const speedMultiplier = bpmNum / 10;
+          this.cheats.speedBpm = bpmNum;
+          this.cheats.customSpeedMultiplier = speedMultiplier;
+          this.kissSystem.setCustomSpeed(speedMultiplier);
+          success = true;
+          const template = lm
+            ? lm.get('cheatResultSpeedMsg')
+            : '⚡ {bpm}BPM（{mult}x 速度）已開啟！';
+          message = template
+            .replace('{bpm}', String(bpmNum))
+            .replace('{mult}', String(speedMultiplier));
+        }
+      }
+    }
+
+    // 清空輸入框並彈出結果提示視窗，保留輸入視窗在底層（關閉提示後可繼續輸入）
+    this.ui.clearCheatCodeInput();
+    this.ui.openCheatResultModal(success, message);
+  }
+
+  hasActiveCheats() {
+    return Boolean(this.cheats.invincible || this.cheats.customSpeedMultiplier);
+  }
+
+  _forceStopKiss() {
+    this._activeKissPointerId = null;
+    if (this.kissSystem.getIsKissing()) {
+      this.kissSystem.stopKissing();
+    }
+    this.ui.setKissButtonActive(false);
+  }
+
+  _pauseGame(reason) {
+    if (this.gamePhase !== 'playing') return;
+    this._forceStopKiss();
+    this._pauseReasons.add(reason);
+    if (this.isPaused) return;
+    this.isPaused = true;
+    this.timerSystem?.pause();
+    this.bossStateMachine.pause();
+    this.characterAnim.pause();
+  }
+
+  _resumeGame(reason) {
+    this._pauseReasons.delete(reason);
+    if (this.gamePhase !== 'playing' || !this.isPaused || this._pauseReasons.size > 0) return;
+    this.isPaused = false;
+    this.timerSystem?.resume();
+    this.bossStateMachine.resume();
+    this.characterAnim.resume();
+  }
+
+  replayGame() {
+    if (!this.preloader?.isDone) return;
+    if (this.playerName && this.ui.playerNameInput && !this.ui.playerNameInput.value.trim()) {
+      this.ui.playerNameInput.value = this.playerName === 'Anonymous' ? '' : this.playerName;
+    }
+    this.ui.endPanelController?.reset();
+    this.startGame();
   }
 
   startGame() {
     if (!this.preloader?.isDone) return;
+    const sessionId = ++this._startSessionId;
     this.playerName = this.ui.getPlayerNameInput();
+    this._activeKissPointerId = null;
+    this._pauseReasons.clear();
+    this.isPaused = false;
+
+    // 套用已輸入生效的作弊密碼
+    if (this.cheats.customSpeedMultiplier) {
+      this.kissSystem.setCustomSpeed(this.cheats.customSpeedMultiplier);
+    } else {
+      this.kissSystem.setCustomSpeed(null);
+    }
+    this.bossStateMachine.setInvincible(Boolean(this.cheats.invincible));
+    this.ui.updateHUDCheatBadge(this.cheats);
+
     this.gamePhase = 'playing';
     this.wasCaught = false;
 
     this.scoreSystem.reset();
     this.kissSystem.reset();
-    this.ui.hideEndingOverlay();
+    this._cleanupHorrorEnding();
     this._clearOverlayTimer();
 
     // 在切換畫面之前先重設 HUD 數值並移除跳動效果，確保全新一輪不會閃爍或跳動
@@ -2073,23 +3504,31 @@ class GameManager {
       this.kissSystem.scorePopup.hudScore.classList.remove('hud__value--bump');
     }
 
+    // 先設定新一輪初始圖片，等瀏覽器解碼完成再切換顯示遊戲畫面，徹底避免閃過上一輪圖片
+    this.characterAnim.resetSpritesToDefault();
     this.characterAnim.start();
     this.bossStateMachine.reset();
     this.bossStateMachine.start();
 
-    this.ui.showScreen('game');
-    this.ui.setKissButtonEnabled(true);
+    this.characterAnim.waitForSpritesReady(80).then(() => {
+      if (sessionId !== this._startSessionId || this.gamePhase !== 'playing') return;
+      this.ui.hideEndingOverlay();
+      this.ui.showScreen('game');
+      window.gameSceneScaler?.apply();
+      requestAnimationFrame(() => window.gameSceneScaler?.apply());
+      this.ui.setKissButtonEnabled(true);
 
-    this.timerSystem = new TimerSystem(
-      GAME_CONFIG.gameDuration,
-      (remaining) => this.ui.updateHUD({ timer: remaining }),
-      () => this._onTimeUp()
-    );
-    this.timerSystem.start();
+      this.timerSystem = new TimerSystem(
+        GAME_CONFIG.gameDuration,
+        (remaining) => this.ui.updateHUD({ timer: remaining }),
+        () => this._onTimeUp()
+      );
+      this.timerSystem.start();
+    });
   }
 
   _onKissStart() {
-    if (this.gamePhase !== 'playing') return;
+    if (this.gamePhase !== 'playing' || this.isPaused) return;
     this.kissSystem.startKissing();
     this.ui.setKissButtonActive(true);
     this.bossStateMachine.checkCaught();
@@ -2104,7 +3543,274 @@ class GameManager {
   _onTimeUp() {
     if (this.gamePhase !== 'playing') return;
     this._freezePlay();
+    this.kissSystem.commitPendingScore();
+    this.scorePopup.clear();
+
+    const finalScore = this.scoreSystem.getScore();
+    if (this.horrorToggle.isEnabled() && this.hasActiveCheats() && finalScore >= GAME_CONFIG.horrorEndMinScore) {
+      this._startHorrorEnding();
+      return;
+    }
+
     this._showEndingThenSettle(false);
+  }
+
+  _startHorrorEnding() {
+    this.gamePhase = 'horror_intro';
+    this.wasCaught = false;
+    this._horrorStep = 0;
+    this._horrorUnlockAt = 0;
+    this._clearOverlayTimer();
+    this._clearHorrorTimers();
+
+    // Release any lingering pointer capture on game-screen from gameplay
+    const gameScreen = document.getElementById('game-screen');
+    if (gameScreen && this._activeKissPointerId !== null) {
+      try {
+        if (gameScreen.hasPointerCapture?.(this._activeKissPointerId)) {
+          gameScreen.releasePointerCapture(this._activeKissPointerId);
+        }
+      } catch (err) {
+        /* ignore */
+      }
+    }
+    this._activeKissPointerId = null;
+
+    // Close any open in-game modals defensively
+    this.ui.closeRules();
+    this.ui.closeExitConfirm();
+
+    // Keep dialogue box hidden during the 2s + 2s intro sequence
+    const dialogueBox = document.getElementById('horror-dialogue-box');
+    if (dialogueBox) dialogueBox.hidden = true;
+
+    // Transform scene: pitch-black outer bg, hide HUD & side docks, gloomy desaturated room
+    document.body.classList.add('is-horror-mode');
+    this.horrorNoise.start(0);
+
+    // Stage 1 (0s - 2s): BC_horror_01 & DE_horror_01
+    this.characterAnim.showHorrorState(0);
+
+    this._horrorTimerId = setTimeout(() => {
+      this._horrorTimerId = null;
+      if (this.gamePhase !== 'horror_intro') return;
+
+      // Stage 2 (2s - 4s): BC_horror_02 & DE_horror_02
+      this.characterAnim.showHorrorState(1);
+
+      this._horrorTimerId = setTimeout(() => {
+        this._horrorTimerId = null;
+        if (this.gamePhase !== 'horror_intro') return;
+
+        // After 4s total: enter dialogue phase and show dialogue box
+        this.gamePhase = 'horror_dialogue';
+        this._horrorStep = 0;
+        this._horrorUnlockAt = Date.now() + GAME_CONFIG.horror.entryClickGuardMs;
+        if (dialogueBox) dialogueBox.hidden = false;
+        this._renderHorrorDialogueStep(0, false);
+      }, GAME_CONFIG.horror.introStage2DurationMs);
+    }, GAME_CONFIG.horror.introStage1DurationMs);
+  }
+
+  _getHorrorDialogues() {
+    const localized = this.langManager?.get('horrorDialogues');
+    if (Array.isArray(localized) && localized.length) return localized;
+    return GAME_CONFIG.horror.dialogues;
+  }
+
+  _advanceHorrorDialogue() {
+    if (this.gamePhase !== 'horror_dialogue') return;
+    const lines = this._getHorrorDialogues();
+    this._horrorStep += 1;
+    this._horrorUnlockAt = Date.now() + GAME_CONFIG.horror.stepClickCooldownMs;
+
+    if (this._horrorStep < lines.length) {
+      this._renderHorrorDialogueStep(this._horrorStep, true);
+      return;
+    }
+
+    // All 8 lines finished → 3 seconds of pitch black
+    this._runHorrorBlackout();
+  }
+
+  _renderHorrorDialogueStep(stepIndex, triggerJolt = false) {
+    const lines = this._getHorrorDialogues();
+    const total = lines.length;
+    const clamped = Math.max(0, Math.min(total - 1, stepIndex));
+    const t = total > 1 ? clamped / (total - 1) : 0; // 0.0 -> 1.0
+
+    const dialogueBox = document.getElementById('horror-dialogue-box');
+    const textEl = document.getElementById('horror-dialogue-text');
+    const sceneEl = document.getElementById('office-scene');
+
+    // Update topmost noise intensity
+    this.horrorNoise.setStep(clamped, triggerJolt);
+
+    // Progressive font size across the 8 clicks (1.38rem -> 4.05rem)
+    const fontSizesRem = [1.38, 1.56, 1.78, 2.02, 2.28, 2.75, 3.32, 4.05];
+    const fontSize = fontSizesRem[clamped] || 1.38;
+
+    // Progressive color from pale cold gray-white -> vivid pure blood red (#ff000a)
+    const r = Math.round(226 + (255 - 226) * Math.pow(t, 0.75));
+    const g = Math.round(226 * Math.pow(1 - t, 1.45));
+    const b = Math.round(232 * Math.pow(1 - t, 1.4));
+    const textColor = `rgb(${r}, ${g}, ${b})`;
+
+    const glowAlpha = (t * 0.88).toFixed(3);
+    const glowSpread = Math.round(6 + t * 32);
+    const textShadow = t < 0.25
+      ? '0 2px 8px rgba(0, 0, 0, 0.92)'
+      : `0 0 ${glowSpread}px rgba(255, 0, 18, ${glowAlpha}), 0 0 ${Math.round(glowSpread * 1.8)}px rgba(160, 0, 10, ${(t * 0.65).toFixed(3)}), 0 3px 10px rgba(0, 0, 0, 0.96)`;
+
+    if (textEl) {
+      textEl.textContent = lines[clamped];
+      textEl.style.setProperty('--horror-font-size', `${fontSize}rem`);
+      textEl.style.setProperty('--horror-text-color', textColor);
+      textEl.style.setProperty('--horror-text-shadow', textShadow);
+
+      textEl.classList.remove('is-tremor-mild', 'is-tremor-medium', 'is-tremor-intense');
+      if (clamped === 5) {
+        textEl.classList.add('is-tremor-mild');
+      } else if (clamped === 6) {
+        textEl.classList.add('is-tremor-medium');
+      } else if (clamped >= 7) {
+        textEl.classList.add('is-tremor-intense');
+      }
+    }
+
+    if (dialogueBox) {
+      const borderRed = Math.round(135 + 95 * t);
+      const borderGB = Math.round(135 * (1 - t * 0.88));
+      const borderAlpha = (0.34 + t * 0.38).toFixed(3);
+      dialogueBox.style.setProperty(
+        '--horror-box-border',
+        `rgba(${borderRed}, ${borderGB}, ${borderGB}, ${borderAlpha})`
+      );
+      dialogueBox.style.setProperty(
+        '--horror-next-color',
+        `rgba(${r}, ${g}, ${b}, ${(0.68 + t * 0.28).toFixed(2)})`
+      );
+    }
+
+    // Darken room background & creep characters subtly closer with each click
+    if (sceneEl) {
+      const bgBrightness = (0.36 - t * 0.21).toFixed(3);
+      const vignetteOpacity = (0.52 + t * 0.4).toFixed(3);
+      const charScale = (1 + t * 0.048).toFixed(4);
+      const spriteBrightness = (0.84 - t * 0.16).toFixed(3);
+
+      sceneEl.style.setProperty('--horror-bg-brightness', bgBrightness);
+      sceneEl.style.setProperty('--horror-vignette-opacity', vignetteOpacity);
+      sceneEl.style.setProperty('--horror-char-scale', charScale);
+      sceneEl.style.setProperty('--horror-sprite-brightness', spriteBrightness);
+
+      if (triggerJolt) {
+        sceneEl.classList.remove('is-horror-jolt');
+        void sceneEl.offsetWidth;
+        sceneEl.classList.add('is-horror-jolt');
+        if (this._horrorJoltTimerId) clearTimeout(this._horrorJoltTimerId);
+        this._horrorJoltTimerId = setTimeout(() => {
+          sceneEl.classList.remove('is-horror-jolt');
+          this._horrorJoltTimerId = null;
+        }, 180);
+      }
+    }
+  }
+
+  _runHorrorBlackout() {
+    this.gamePhase = 'horror_blackout';
+    this._clearHorrorTimers();
+    this.horrorNoise.stop();
+
+    const dialogueBox = document.getElementById('horror-dialogue-box');
+    if (dialogueBox) dialogueBox.hidden = true;
+
+    const blackoutEl = document.getElementById('horror-blackout');
+    if (blackoutEl) blackoutEl.hidden = false;
+
+    this._horrorTimerId = setTimeout(() => {
+      this._horrorTimerId = null;
+      this._showHorrorEndCG();
+    }, GAME_CONFIG.horror.blackoutDurationMs);
+  }
+
+  _showHorrorEndCG() {
+    if (this.gamePhase !== 'horror_blackout') return;
+    this.gamePhase = 'horror_cg';
+    this._horrorUnlockAt = Date.now() + 1600;
+
+    // 逐步從純黑淡入恐怖雙人圖，並疊加低～中強度動態雜訊維持恐怖氛圍
+    this.ui.showEndingOverlay(GAME_CONFIG.characterAssets.endings.horror, { horrorFadeIn: true });
+
+    const blackoutEl = document.getElementById('horror-blackout');
+    if (blackoutEl) blackoutEl.hidden = true;
+
+    this.horrorNoise.start(3);
+
+    this._horrorTimerId = setTimeout(() => {
+      this._horrorTimerId = null;
+      this._showHorrorReturnPrompt();
+    }, GAME_CONFIG.horror.cgDisplayDurationMs);
+  }
+
+  _showHorrorReturnPrompt() {
+    if (this.gamePhase !== 'horror_cg' && this.gamePhase !== 'horror_prompt') return;
+    this.gamePhase = 'horror_prompt';
+    this._clearHorrorTimers();
+
+    const modalEl = document.getElementById('horror-return-modal');
+    if (modalEl) {
+      modalEl.hidden = false;
+      document.getElementById('horror-return-btn')?.focus();
+    }
+  }
+
+  _clearHorrorTimers() {
+    if (this._horrorTimerId) {
+      clearTimeout(this._horrorTimerId);
+      this._horrorTimerId = null;
+    }
+    if (this._horrorJoltTimerId) {
+      clearTimeout(this._horrorJoltTimerId);
+      this._horrorJoltTimerId = null;
+    }
+  }
+
+  _cleanupHorrorEnding() {
+    this._clearHorrorTimers();
+    this.horrorNoise?.stop();
+    document.body.classList.remove('is-horror-mode');
+
+    const dialogueBox = document.getElementById('horror-dialogue-box');
+    if (dialogueBox) {
+      dialogueBox.hidden = true;
+      dialogueBox.style.removeProperty('--horror-box-border');
+      dialogueBox.style.removeProperty('--horror-next-color');
+    }
+
+    const textEl = document.getElementById('horror-dialogue-text');
+    if (textEl) {
+      textEl.textContent = '';
+      textEl.classList.remove('is-tremor-mild', 'is-tremor-medium', 'is-tremor-intense');
+      textEl.style.removeProperty('--horror-font-size');
+      textEl.style.removeProperty('--horror-text-color');
+      textEl.style.removeProperty('--horror-text-shadow');
+    }
+
+    const sceneEl = document.getElementById('office-scene');
+    if (sceneEl) {
+      sceneEl.classList.remove('is-horror-jolt');
+      sceneEl.style.removeProperty('--horror-bg-brightness');
+      sceneEl.style.removeProperty('--horror-vignette-opacity');
+      sceneEl.style.removeProperty('--horror-char-scale');
+      sceneEl.style.removeProperty('--horror-sprite-brightness');
+    }
+
+    const blackoutEl = document.getElementById('horror-blackout');
+    if (blackoutEl) blackoutEl.hidden = true;
+
+    const modalEl = document.getElementById('horror-return-modal');
+    if (modalEl) modalEl.hidden = true;
   }
 
   _onCaught() {
@@ -2121,6 +3827,9 @@ class GameManager {
   }
 
   _freezePlay() {
+    this._activeKissPointerId = null;
+    this._pauseReasons.clear();
+    this.isPaused = false;
     this.timerSystem?.stop();
     this.bossStateMachine.stop();
     this.kissSystem.freeze();
@@ -2135,19 +3844,60 @@ class GameManager {
     return assets.normal;
   }
 
+  _endingTypeKey(caught, score) {
+    if (caught) return 'bad';
+    if (score >= GAME_CONFIG.goodEndMinScore) return 'perfect';
+    return 'normal';
+  }
+
+  _getEndingStoryLines(typeKey) {
+    const stories = this.langManager?.get('endingStories');
+    if (stories && Array.isArray(stories[typeKey])) {
+      return stories[typeKey];
+    }
+    return I18N.tc.endingStories[typeKey] || [];
+  }
+
   _showEndingThenSettle(caught) {
     if (this.gamePhase === 'ended' || this.gamePhase === 'ending') return;
     this.gamePhase = 'ending';
     this.wasCaught = caught;
 
     this.kissSystem.commitPendingScore();
+    this.scorePopup.clear();
 
     const score = this.scoreSystem.getScore();
-    this.ui.showEndingOverlay(this._endingImageSrc(caught, score));
+    this._endingType = this._endingTypeKey(caught, score);
+    this._endingStep = 0;
+    this._endingUnlockAt = Date.now() + GAME_CONFIG.endingSequence.clickGuardMs;
+
+    this.ui.clearEndingStory();
+    this.ui.showEndingOverlay(this._endingImageSrc(caught, score), { fadeIn: true });
     this._clearOverlayTimer();
     this._overlayTimeoutId = setTimeout(() => {
-      this._endGame(caught);
-    }, GAME_CONFIG.caught.endingOverlayMs);
+      this._advanceEndingSequence(true);
+    }, GAME_CONFIG.endingSequence.imageIntroMs);
+  }
+
+  _advanceEndingSequence(isAuto = false) {
+    if (this.gamePhase !== 'ending') return;
+    this._clearOverlayTimer();
+
+    const lines = this._getEndingStoryLines(this._endingType);
+    this._endingStep += 1;
+    if (!isAuto) {
+      this._endingUnlockAt = Date.now() + GAME_CONFIG.endingSequence.stepCooldownMs;
+    }
+
+    if (this._endingStep <= lines.length) {
+      this.ui.setEndingStoryLines(lines, this._endingStep);
+      this._overlayTimeoutId = setTimeout(() => {
+        this._advanceEndingSequence(true);
+      }, GAME_CONFIG.endingSequence.lineIntervalMs);
+      return;
+    }
+
+    this._endGame(this.wasCaught);
   }
 
   _clearOverlayTimer() {
@@ -2163,33 +3913,56 @@ class GameManager {
     this.wasCaught = caught;
 
     this._clearOverlayTimer();
+    this.ui.clearEndingStory();
     this._freezePlay();
     this.kissSystem.commitPendingScore();
+    this.scorePopup.clear();
     this.characterAnim.stop();
+    this.characterAnim.resetSpritesToDefault();
 
     const score = this.scoreSystem.getScore();
     const kissCount = this.scoreSystem.getKissCount();
     const ending = determineEnding(caught, score);
+    const cheatsUsed = this.hasActiveCheats();
 
-    this.leaderboard.saveEntry({
-      playerName: this.playerName,
-      score,
-      ending,
-      date: new Date().toISOString(),
-    });
+    if (ending !== 'BAD END' && !cheatsUsed) {
+      this.leaderboard.saveEntry({
+        playerName: this.playerName,
+        score,
+        ending,
+        date: new Date().toISOString(),
+      });
+    }
 
-    this.ui.showEndScreen({ playerName: this.playerName, score, kissCount, ending });
+    this.ui.showEndScreen({ playerName: this.playerName, score, kissCount, ending, cheatsUsed });
   }
 
   returnToMenu() {
+    this._startSessionId += 1;
     this.gamePhase = 'menu';
+    this._activeKissPointerId = null;
+    this._pauseReasons.clear();
+    this.isPaused = false;
     this._clearOverlayTimer();
+    this._cleanupHorrorEnding();
     this.ui.hideEndingOverlay();
     this.timerSystem?.stop();
     this.bossStateMachine.stop();
+    this.bossStateMachine.setInvincible(false);
     this.characterAnim.stop();
+    this.characterAnim.resetSpritesToDefault();
     this.kissSystem.reset();
-    this.scoreSystem.reset();
+    this.kissSystem.setCustomSpeed(null);
+    this.cheats = {
+      speedBpm: null,
+      customSpeedMultiplier: null,
+      invincible: false,
+    };
+    this.ui.updateHUDCheatBadge(null);
+    this.ui.closeCheatModal();
+    this.ui.closeCheatResultModal();
+    this.ui.closeCredits();
+    this.ui.closeExitConfirm();
     this.ui.endPanelController?.reset();
     this.ui.updateHUD({
       playerName: '',
@@ -2201,9 +3974,7 @@ class GameManager {
       this.kissSystem.scorePopup.hudScore.classList.remove('hud__value--bump');
     }
     this.ui.setKissButtonEnabled(false);
-    this.ui.clearPlayerNameInput();
-    this.playerName = '';
-    this.ui.showScreen('start');
+    this.ui.showScreen('cover');
     this.ui.updateBossWarning(GAME_CONFIG.bossStates.IDLE);
   }
 }
@@ -2233,9 +4004,14 @@ class GameSceneScaler {
 
   _onResize() {
     if (!this.scene) return;
-    const containerWidth = this.scene.parentElement?.clientWidth
+    const parentWidth = this.scene.parentElement?.clientWidth
       || this.gameScreen?.clientWidth
-      || window.innerWidth;
+      || 0;
+    const bodyStyle = window.getComputedStyle(document.body);
+    const bodyPadX = (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
+    const containerWidth = parentWidth > 0
+      ? parentWidth
+      : Math.max(0, window.innerWidth - bodyPadX);
 
     const scale = Math.min(1, containerWidth / this.designWidth);
 
@@ -2297,11 +4073,12 @@ function initMobileViewportLock() {
     { passive: false }
   );
 
-  // Prevent fast double-tap zoom
+  // Prevent fast double-tap zoom inside the game scene only (don't swallow taps on UI buttons)
   let lastTouchEnd = 0;
   document.addEventListener(
     'touchend',
     (e) => {
+      if (!e.target?.closest?.('#office-scene')) return;
       const now = Date.now();
       if (now - lastTouchEnd <= 300) {
         e.preventDefault();
@@ -2325,6 +4102,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Game scene responsive scaler
   window.gameSceneScaler = new GameSceneScaler();
+
+  // Global 1-second hover tooltip
+  window.hoverTooltip = new HoverTooltipManager(1000);
 
   // Boot game
   window.gameManager = new GameManager();
