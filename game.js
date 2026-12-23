@@ -78,8 +78,8 @@ const GAME_CONFIG = {
     introStage2DurationMs: 2000,
     blackoutDurationMs: 3000,
     cgDisplayDurationMs: 4600,
-    entryClickGuardMs: 380,
-    stepClickCooldownMs: 180,
+    entryClickGuardMs: 320,
+    stepClickCooldownMs: 120,
     dialogues: [
       '你覺得這樣很好玩？',
       '不惜使用作弊碼、不惜一切的手段',
@@ -1550,6 +1550,23 @@ const I18N = {
     cheatResultSpeedMsg: '⚡ {bpm}BPM（{mult}x 速度）已開啟！',
     cheatResultFailMsg: '輸入的秘籍不正確，請確認後再試。',
     horrorReturnBtn: '返回開始頁面',
+    openKeyboardBtn: '開啟虛擬鍵盤',
+    vkbdTitle: '螢幕鍵盤',
+    vkbdClose: '收起鍵盤',
+    vkbdClear: '清除',
+    vkbdDone: '完成',
+    vkbdSpace: '空白',
+    vkbdSym: '符號',
+    vkbdModeQuick: '速成',
+    vkbdModePinyin: '拼音',
+    vkbdModeCangjie: '倉頡',
+    vkbdModeEn: 'EN',
+    vkbdNoMatch: '無符合候選字',
+    vkbdHintQuick: '點選字根（首尾兩碼）選字',
+    vkbdHintCangjie: '點選倉頡字根（最多5碼）選字',
+    vkbdHintPinyin: '點選拼音字母輸入中文',
+    vkbdHintEn: '點選按鍵輸入英文或數字',
+    vkbdHintSym: '點選符號直接輸入',
     horrorDialogues: [
       '你覺得這樣很好玩？',
       '不惜使用作弊碼、不惜一切的手段',
@@ -1675,6 +1692,23 @@ const I18N = {
     cheatResultSpeedMsg: '⚡ {bpm}BPM（{mult}x 速度）已开启！',
     cheatResultFailMsg: '输入的秘技不正确，请确认后再试。',
     horrorReturnBtn: '返回开始页面',
+    openKeyboardBtn: '打开虚拟键盘',
+    vkbdTitle: '屏幕键盘',
+    vkbdClose: '收起键盘',
+    vkbdClear: '清除',
+    vkbdDone: '完成',
+    vkbdSpace: '空格',
+    vkbdSym: '符号',
+    vkbdModeQuick: '速成',
+    vkbdModePinyin: '拼音',
+    vkbdModeCangjie: '仓颉',
+    vkbdModeEn: 'EN',
+    vkbdNoMatch: '无匹配候选字',
+    vkbdHintQuick: '点击字根（首尾两码）选字',
+    vkbdHintCangjie: '点击仓颉字根（最多5码）选字',
+    vkbdHintPinyin: '点击拼音字母输入中文',
+    vkbdHintEn: '点击按键输入英文或数字',
+    vkbdHintSym: '点击符号直接输入',
     horrorDialogues: [
       '你觉得这样很好玩？',
       '不惜使用秘技、不惜一切的手段',
@@ -1800,6 +1834,23 @@ const I18N = {
     cheatResultSpeedMsg: '⚡ {bpm}BPM ({mult}x speed) activated!',
     cheatResultFailMsg: 'The entered cheat code is invalid. Please try again.',
     horrorReturnBtn: 'Return to Title',
+    openKeyboardBtn: 'Open Virtual Keyboard',
+    vkbdTitle: 'Virtual Keyboard',
+    vkbdClose: 'Close Keyboard',
+    vkbdClear: 'Clear',
+    vkbdDone: 'Done',
+    vkbdSpace: 'Space',
+    vkbdSym: 'Sym',
+    vkbdModeQuick: '速成',
+    vkbdModePinyin: '拼音',
+    vkbdModeCangjie: '倉頡',
+    vkbdModeEn: 'EN',
+    vkbdNoMatch: 'No candidates',
+    vkbdHintQuick: 'Click first & last radicals to pick characters',
+    vkbdHintCangjie: 'Click Cangjie radicals (up to 5) to pick characters',
+    vkbdHintPinyin: 'Click Pinyin letters to type Chinese',
+    vkbdHintEn: 'Click keys to type letters or numbers',
+    vkbdHintSym: 'Click any symbol to insert',
     horrorDialogues: [
       'Do you think this is funny?',
       'Using cheat codes, going to any lengths,',
@@ -2213,6 +2264,7 @@ class UIManager {
   }
 
   closeNameModal() {
+    window.virtualKeyboard?.close();
     const startScreen = this.screens.start;
     if (!startScreen?.classList.contains('screen--active') || startScreen.classList.contains('is-closing')) {
       return;
@@ -2386,6 +2438,7 @@ class UIManager {
   }
 
   openCheatModal() {
+    window.virtualKeyboard?.close();
     if (this.cheatCodeInput) this.cheatCodeInput.value = '';
     this.cheatModal?.showModal();
     this.cheatCodeInput?.focus();
@@ -2393,6 +2446,7 @@ class UIManager {
   }
 
   closeCheatModal() {
+    window.virtualKeyboard?.close();
     if (this.cheatCodeInput) {
       this.cheatCodeInput.blur();
       this.cheatCodeInput.value = '';
@@ -2402,6 +2456,7 @@ class UIManager {
   }
 
   openCheatResultModal(success, message) {
+    window.virtualKeyboard?.close();
     if (this.cheatCodeInput && document.activeElement === this.cheatCodeInput) {
       this.cheatCodeInput.blur();
     }
@@ -2808,44 +2863,70 @@ class HorrorNoiseController {
   constructor() {
     this.canvas = document.getElementById('horror-noise-canvas');
     this.ctx = this.canvas ? this.canvas.getContext('2d', { alpha: true }) : null;
-    this.bufferWidth = 320;
-    this.bufferHeight = 180;
+    this.bufferWidth = 240;
+    this.bufferHeight = 135;
+    this.frameIntervalMs = 45; // ~22 FPS authentic analog static cadence
     this.step = 0; // 0..7
     this.burst = 0; // 0..1 click glitch burst
     this._running = false;
     this._rafId = null;
+    this._lastFrameTime = 0;
     this._lastBurstTime = 0;
+    this._forceNextFrame = false;
     this._imageData = null;
+    this._pixels32 = null;
+    this._vignetteCanvas = null;
+    this._vignetteCtx = null;
+    this._vignetteStep = -1;
+    this._rngState = ((Date.now() ^ 0x5f3759df) >>> 0) || 0x9e3779b9;
+    this._boundLoop = this._loop.bind(this);
+
+    const endianTest = new ArrayBuffer(4);
+    new Uint32Array(endianTest)[0] = 0x0a0b0c0d;
+    this._isLittleEndian = new Uint8Array(endianTest)[0] === 0x0d;
 
     if (this.canvas && this.ctx) {
       this.canvas.width = this.bufferWidth;
       this.canvas.height = this.bufferHeight;
       this._imageData = this.ctx.createImageData(this.bufferWidth, this.bufferHeight);
+      if (this._isLittleEndian) {
+        this._pixels32 = new Uint32Array(this._imageData.data.buffer);
+      }
     }
   }
 
   start(initialStep = 0) {
     if (!this.canvas || !this.ctx) return;
-    this.step = initialStep;
+    this.step = Math.max(0, Math.min(7, initialStep));
     this.burst = 0.45;
-    this._lastBurstTime = performance.now();
+    const now = performance.now();
+    this._lastBurstTime = now;
+    this._lastFrameTime = 0;
+    this._forceNextFrame = true;
+    this._ensureVignette(this.step);
     this.canvas.hidden = false;
     if (!this._running) {
       this._running = true;
-      this._loop();
+      this._rafId = requestAnimationFrame(this._boundLoop);
     }
   }
 
   setStep(stepIndex, withBurst = true) {
-    this.step = Math.max(0, Math.min(7, stepIndex));
+    const nextStep = Math.max(0, Math.min(7, stepIndex));
+    if (nextStep !== this.step) {
+      this.step = nextStep;
+      this._ensureVignette(this.step);
+    }
     if (withBurst) {
       this.burst = 1;
       this._lastBurstTime = performance.now();
+      this._forceNextFrame = true;
     }
   }
 
   stop() {
     this._running = false;
+    this._forceNextFrame = false;
     if (this._rafId) {
       cancelAnimationFrame(this._rafId);
       this._rafId = null;
@@ -2856,16 +2937,52 @@ class HorrorNoiseController {
     }
   }
 
-  _loop() {
-    if (!this._running) return;
-    this._renderFrame();
-    this._rafId = requestAnimationFrame(() => this._loop());
+  _ensureVignette(step) {
+    if (this._vignetteStep === step && this._vignetteCanvas) return;
+    if (!this._vignetteCanvas) {
+      this._vignetteCanvas = document.createElement('canvas');
+      this._vignetteCanvas.width = this.bufferWidth;
+      this._vignetteCanvas.height = this.bufferHeight;
+      this._vignetteCtx = this._vignetteCanvas.getContext('2d');
+    }
+    const vctx = this._vignetteCtx;
+    if (!vctx) return;
+
+    const w = this.bufferWidth;
+    const h = this.bufferHeight;
+    const t = step / 7;
+    vctx.clearRect(0, 0, w, h);
+
+    const innerRadius = w * (0.42 - t * 0.14);
+    const outerRadius = w * 0.74;
+    const grad = vctx.createRadialGradient(
+      w * 0.5,
+      h * 0.48,
+      Math.max(10, innerRadius),
+      w * 0.5,
+      h * 0.5,
+      outerRadius
+    );
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(1, `rgba(0, 0, 0, ${(0.12 + t * 0.30).toFixed(3)})`);
+    vctx.fillStyle = grad;
+    vctx.fillRect(0, 0, w, h);
+    this._vignetteStep = step;
   }
 
-  _renderFrame() {
+  _loop(now) {
+    if (!this._running) return;
+    if (this._forceNextFrame || (now - this._lastFrameTime) >= this.frameIntervalMs) {
+      this._forceNextFrame = false;
+      this._lastFrameTime = now;
+      this._renderFrame(now);
+    }
+    this._rafId = requestAnimationFrame(this._boundLoop);
+  }
+
+  _renderFrame(now) {
     if (!this.ctx || !this._imageData) return;
 
-    const now = performance.now();
     if (this.burst > 0) {
       const elapsed = now - this._lastBurstTime;
       this.burst = Math.max(0, 1 - elapsed / 200);
@@ -2876,52 +2993,95 @@ class HorrorNoiseController {
 
     const w = this.bufferWidth;
     const h = this.bufferHeight;
-    const data = this._imageData.data;
 
     const grainDensity = 0.10 + eff * 0.26;
-    const maxAlpha = 24 + eff * 62;
+    const maxAlpha = (24 + eff * 62) | 0;
     const redChance = 0.015 + Math.pow(t, 1.35) * 0.18 + this.burst * 0.07;
+    const grainThreshold = (grainDensity * 65535) | 0;
+    const redThreshold = (redChance * 255) | 0;
+    const scanlineAlpha = (8 + eff * 16) | 0;
 
-    for (let y = 0; y < h; y++) {
-      const isScanline = (y & 1) === 1;
-      const rowOffset = y * w * 4;
+    let seed = this._rngState;
+    const pixels32 = this._pixels32;
 
-      for (let x = 0; x < w; x++) {
-        const idx = rowOffset + x * 4;
-        const roll = Math.random();
+    if (pixels32) {
+      const scanlinePixel = (scanlineAlpha << 24);
+      let idx = 0;
 
-        if (roll < grainDensity) {
-          const alpha = Math.floor(Math.random() * maxAlpha);
-          if (Math.random() < redChance) {
-            // Blood-crimson corrupted static grain
-            data[idx] = 175 + Math.floor(Math.random() * 80);
-            data[idx + 1] = Math.floor(Math.random() * 18);
-            data[idx + 2] = Math.floor(Math.random() * 24);
-            data[idx + 3] = Math.min(200, Math.floor(alpha * 1.1));
+      for (let y = 0; y < h; y++) {
+        const isScanline = (y & 1) === 1;
+        const emptyPixel = isScanline ? scanlinePixel : 0;
+
+        for (let x = 0; x < w; x++, idx++) {
+          seed ^= seed << 13;
+          seed ^= seed >>> 17;
+          seed ^= seed << 5;
+
+          if ((seed & 0xffff) < grainThreshold) {
+            seed ^= seed << 13;
+            seed ^= seed >>> 17;
+            seed ^= seed << 5;
+
+            const alpha = ((seed & 0xff) * maxAlpha) >>> 8;
+            if (((seed >>> 8) & 0xff) < redThreshold) {
+              const r = 175 + ((((seed >>> 16) & 0xff) * 80) >>> 8);
+              const g = ((seed >>> 24) & 0x0f);
+              const b = ((seed >>> 28) & 0x0f);
+              let a = alpha + (alpha >>> 3);
+              if (a > 200) a = 200;
+              pixels32[idx] = (a << 24) | (b << 16) | (g << 8) | r;
+            } else {
+              const lum = ((seed >>> 16) & 0xff) < 141
+                ? (150 + (((seed >>> 24) * 105) >>> 8))
+                : (((seed >>> 24) * 55) >>> 8);
+              let a = isScanline ? alpha + 10 : alpha;
+              if (a > 210) a = 210;
+              pixels32[idx] = (a << 24) | (lum << 16) | (lum << 8) | lum;
+            }
           } else {
-            const lum = Math.random() < 0.55
-              ? Math.floor(150 + Math.random() * 105)
-              : Math.floor(Math.random() * 55);
-            data[idx] = lum;
-            data[idx + 1] = lum;
-            data[idx + 2] = lum;
-            data[idx + 3] = isScanline ? Math.min(210, alpha + 10) : alpha;
+            pixels32[idx] = emptyPixel;
           }
-        } else if (isScanline) {
-          // Subtle CRT scanline shadow across the whole screen
-          data[idx] = 0;
-          data[idx + 1] = 0;
-          data[idx + 2] = 0;
-          data[idx + 3] = Math.floor(8 + eff * 16);
-        } else {
-          data[idx] = 0;
-          data[idx + 1] = 0;
-          data[idx + 2] = 0;
-          data[idx + 3] = 0;
+        }
+      }
+    } else {
+      const data = this._imageData.data;
+      let idx = 0;
+      for (let y = 0; y < h; y++) {
+        const isScanline = (y & 1) === 1;
+        for (let x = 0; x < w; x++, idx += 4) {
+          seed ^= seed << 13;
+          seed ^= seed >>> 17;
+          seed ^= seed << 5;
+          if ((seed & 0xffff) < grainThreshold) {
+            seed ^= seed << 13;
+            seed ^= seed >>> 17;
+            seed ^= seed << 5;
+            const alpha = ((seed & 0xff) * maxAlpha) >>> 8;
+            if (((seed >>> 8) & 0xff) < redThreshold) {
+              data[idx] = 175 + ((((seed >>> 16) & 0xff) * 80) >>> 8);
+              data[idx + 1] = ((seed >>> 24) & 0x0f);
+              data[idx + 2] = ((seed >>> 28) & 0x0f);
+              data[idx + 3] = Math.min(200, alpha + (alpha >>> 3));
+            } else {
+              const lum = ((seed >>> 16) & 0xff) < 141
+                ? (150 + (((seed >>> 24) * 105) >>> 8))
+                : (((seed >>> 24) * 55) >>> 8);
+              data[idx] = lum;
+              data[idx + 1] = lum;
+              data[idx + 2] = lum;
+              data[idx + 3] = isScanline ? Math.min(210, alpha + 10) : alpha;
+            }
+          } else {
+            data[idx] = 0;
+            data[idx + 1] = 0;
+            data[idx + 2] = 0;
+            data[idx + 3] = isScanline ? scanlineAlpha : 0;
+          }
         }
       }
     }
 
+    this._rngState = seed || 0x9e3779b9;
     this.ctx.putImageData(this._imageData, 0, 0);
 
     // Horizontal analog glitch / tear bands
@@ -2938,21 +3098,10 @@ class HorrorNoiseController {
       this.ctx.fillRect(0, bandY, w, bandH);
     }
 
-    // Encroaching peripheral vignette on top layer
-    const innerRadius = w * (0.42 - t * 0.14);
-    const outerRadius = w * 0.74;
-    const grad = this.ctx.createRadialGradient(
-      w * 0.5,
-      h * 0.48,
-      Math.max(10, innerRadius),
-      w * 0.5,
-      h * 0.5,
-      outerRadius
-    );
-    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    grad.addColorStop(1, `rgba(0, 0, 0, ${(0.12 + t * 0.30).toFixed(3)})`);
-    this.ctx.fillStyle = grad;
-    this.ctx.fillRect(0, 0, w, h);
+    // Cached peripheral vignette (re-rendered only when dialogue step changes)
+    if (this._vignetteCanvas) {
+      this.ctx.drawImage(this._vignetteCanvas, 0, 0);
+    }
   }
 }
 
@@ -3322,10 +3471,14 @@ class GameManager {
       const isCoverActive = Boolean(this.ui.screens.cover?.classList.contains('screen--active'));
       const isEndActive = Boolean(this.ui.screens.end?.classList.contains('screen--active'));
 
-      // Esc closes the name-entry modal back to cover
+      // Esc closes the virtual keyboard first, then the name-entry modal back to cover
       if (e.key === 'Escape' && isStartActive) {
         e.preventDefault();
-        this.ui.closeNameModal();
+        if (window.virtualKeyboard?.isOpen) {
+          window.virtualKeyboard.close();
+        } else {
+          this.ui.closeNameModal();
+        }
         return;
       }
 
@@ -3506,6 +3659,7 @@ class GameManager {
 
   startGame() {
     if (!this.preloader?.isDone) return;
+    window.virtualKeyboard?.close();
     const sessionId = ++this._startSessionId;
     // Dismiss any mobile virtual keyboard & reset scroll so 1st play and replay have identical viewports
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
@@ -3702,10 +3856,10 @@ class GameManager {
     const textColor = `rgb(${r}, ${g}, ${b})`;
 
     const glowAlpha = (t * 0.88).toFixed(3);
-    const glowSpread = Math.round(6 + t * 32);
+    const glowSpread = Math.round(6 + t * 18);
     const textShadow = t < 0.25
       ? '0 2px 8px rgba(0, 0, 0, 0.92)'
-      : `0 0 ${glowSpread}px rgba(255, 0, 18, ${glowAlpha}), 0 0 ${Math.round(glowSpread * 1.8)}px rgba(160, 0, 10, ${(t * 0.65).toFixed(3)}), 0 3px 10px rgba(0, 0, 0, 0.96)`;
+      : `0 0 ${glowSpread}px rgba(255, 0, 18, ${glowAlpha}), 0 0 ${Math.round(glowSpread * 1.5)}px rgba(160, 0, 10, ${(t * 0.62).toFixed(3)}), 0 3px 10px rgba(0, 0, 0, 0.96)`;
 
     if (textEl) {
       textEl.textContent = lines[clamped];
@@ -3737,27 +3891,19 @@ class GameManager {
       );
     }
 
-    // Darken room background & creep characters subtly closer with each click
+    // Darken room via pure GPU-composited vignette opacity & creep characters closer (zero filter animation)
     if (sceneEl) {
-      const bgBrightness = (0.36 - t * 0.21).toFixed(3);
-      const vignetteOpacity = (0.52 + t * 0.4).toFixed(3);
+      const vignetteOpacity = (0.48 + t * 0.44).toFixed(3);
       const charScale = (1 + t * 0.048).toFixed(4);
-      const spriteBrightness = (0.84 - t * 0.16).toFixed(3);
 
-      sceneEl.style.setProperty('--horror-bg-brightness', bgBrightness);
       sceneEl.style.setProperty('--horror-vignette-opacity', vignetteOpacity);
       sceneEl.style.setProperty('--horror-char-scale', charScale);
-      sceneEl.style.setProperty('--horror-sprite-brightness', spriteBrightness);
 
       if (triggerJolt) {
-        sceneEl.classList.remove('is-horror-jolt');
-        void sceneEl.offsetWidth;
-        sceneEl.classList.add('is-horror-jolt');
-        if (this._horrorJoltTimerId) clearTimeout(this._horrorJoltTimerId);
-        this._horrorJoltTimerId = setTimeout(() => {
-          sceneEl.classList.remove('is-horror-jolt');
-          this._horrorJoltTimerId = null;
-        }, 180);
+        // Alternate two identical jolt classes to replay CSS animation without forced reflow (offsetWidth)
+        this._horrorJoltToggle = !this._horrorJoltToggle;
+        sceneEl.classList.toggle('is-horror-jolt-a', this._horrorJoltToggle);
+        sceneEl.classList.toggle('is-horror-jolt-b', !this._horrorJoltToggle);
       }
     }
   }
@@ -3845,7 +3991,7 @@ class GameManager {
 
     const sceneEl = document.getElementById('office-scene');
     if (sceneEl) {
-      sceneEl.classList.remove('is-horror-jolt');
+      sceneEl.classList.remove('is-horror-jolt', 'is-horror-jolt-a', 'is-horror-jolt-b');
       sceneEl.style.removeProperty('--horror-bg-brightness');
       sceneEl.style.removeProperty('--horror-vignette-opacity');
       sceneEl.style.removeProperty('--horror-char-scale');
