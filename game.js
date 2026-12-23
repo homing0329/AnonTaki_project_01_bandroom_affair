@@ -155,7 +155,7 @@ const GAME_CONFIG = {
     },
     endings: {
       bad: 'Pics/bad_end.webp',
-      good: 'Pics/good_end.webp',
+      good: 'Pics/good_end.webp?v=2',
       normal: 'Pics/normal_end.webp',
       horror: 'Pics/horror_end.webp',
     },
@@ -4360,34 +4360,78 @@ function initImageProtection() {
 }
 
 /* =============================================================================
- * MOBILE VIEWPORT LOCK — prevent pinch-to-zoom and double-tap zoom
+ * MOBILE VIEWPORT LOCK — prevent zoom, text selection & iOS magnifying loupe
  * ============================================================================= */
 
 function initMobileViewportLock() {
+  const isEditable = (el) => {
+    if (!el || !el.closest) return false;
+    return Boolean(el.closest('input, textarea, [contenteditable="true"]'));
+  };
+
   // Prevent gesture zoom on iOS Safari (which ignores user-scalable=no)
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('gesturechange', (e) => e.preventDefault());
   document.addEventListener('gestureend', (e) => e.preventDefault());
 
-  // Prevent multi-touch pinch zoom
+  // Prevent accidental text selection everywhere except editable inputs
+  document.addEventListener('selectstart', (e) => {
+    if (!isEditable(e.target)) {
+      e.preventDefault();
+    }
+  });
+
+  // Clear any stray browser text selection outside inputs (guards iOS rapid-tap selection)
+  document.addEventListener('selectionchange', () => {
+    const active = document.activeElement;
+    if (isEditable(active)) return;
+    const sel = window.getSelection?.();
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      sel.removeAllRanges();
+    }
+  });
+
+  // Block long-press context menu / callout everywhere except editable inputs
+  document.addEventListener('contextmenu', (e) => {
+    if (!isEditable(e.target)) {
+      e.preventDefault();
+    }
+  });
+
+  // Prevent multi-touch pinch zoom AND iOS magnifying-glass loupe on rapid tap / press-and-hold in gameplay
   document.addEventListener(
     'touchstart',
     (e) => {
       if (e.touches.length > 1) {
+        e.preventDefault();
+        return;
+      }
+      const target = e.target;
+      if (isEditable(target)) return;
+      // Inside game screen (excluding interactive UI buttons/docks/dialogs), prevent native touch callout & iOS loupe
+      // while keeping pointerdown/pointerup kissing & horror dialogue 100% responsive.
+      if (
+        target?.closest?.('#game-screen') &&
+        !target.closest('button, a, .floating-dock, dialog')
+      ) {
         e.preventDefault();
       }
     },
     { passive: false }
   );
 
-  // Prevent fast double-tap zoom inside the game scene only (don't swallow taps on UI buttons)
+  // Prevent fast double-tap zoom & rapid-tap text selection across non-editable UI
   let lastTouchEnd = 0;
   document.addEventListener(
     'touchend',
     (e) => {
-      if (!e.target?.closest?.('#office-scene')) return;
+      const target = e.target;
+      if (isEditable(target)) return;
+      if (target?.closest?.('button, a, .floating-dock, .panel--rules, .panel--credits, .panel--leaderboard')) {
+        return;
+      }
       const now = Date.now();
-      if (now - lastTouchEnd <= 300) {
+      if (now - lastTouchEnd <= 320) {
         e.preventDefault();
       }
       lastTouchEnd = now;
