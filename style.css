@@ -5493,6 +5493,61 @@ body.is-mobile-landscape-rot.is-mobile-kbd-open #cheat-modal[open] .input--cheat
   padding: 8px 12px;
 }
 
+/* Portrait-Locked Mobile: Flip name-entry panel upright to portrait while typing #player-name-input
+   (Counter-rotates -90deg inside +90deg #app => net 0deg upright portrait centered above keyboard) */
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait #start-screen .name-modal-overlay {
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait #start-screen .panel--name-entry {
+  position: absolute;
+  left: calc(var(--vv-height, 100dvh) / 2);
+  top: calc(var(--app-h, 100vw) - var(--vv-width, 100vw) / 2);
+  margin: 0;
+  width: min(360px, calc(var(--vv-width, 100vw) - 24px));
+  max-width: calc(var(--vv-width, 100vw) - 24px);
+  max-height: calc(var(--vv-height, 100dvh) - 20px);
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  transform-origin: center center;
+  animation: none;
+  z-index: 10;
+}
+
+/* When built-in virtual keyboard (.vkbd) is open in portrait, lift the upright name panel cleanly above it */
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait.is-vkbd-open #start-screen .panel--name-entry {
+  left: max(120px, calc((var(--vv-height, 100dvh) - 290px) / 2));
+  max-height: max(200px, calc(var(--vv-height, 100dvh) - 310px));
+}
+
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait #start-screen .pixel-ribbon-header,
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait #start-screen .preload-container,
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait #start-screen .btn--bento {
+  display: none;
+}
+
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait #start-screen .title--hero {
+  font-size: 1.15rem;
+  padding: 0 30px;
+  margin-bottom: 10px;
+}
+
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait #start-screen .input-container {
+  margin-bottom: 12px;
+}
+
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait #start-screen .button-row--start {
+  display: flex;
+}
+
+body.is-mobile-landscape-rot.is-mobile-name-kbd-portrait #start-screen .btn--hero {
+  width: 100%;
+  min-height: 42px;
+}
+
 /* Physical Mobile Landscape + Soft Keyboard Open:
    Morph #cheat-modal into a single-row 54px bar docked right above the OS keyboard */
 body.is-mobile-kbd-landscape #cheat-modal[open] {

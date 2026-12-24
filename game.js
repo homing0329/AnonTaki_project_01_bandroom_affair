@@ -2264,7 +2264,9 @@ class UIManager {
   }
 
   closeNameModal() {
+    this.playerNameInput?.blur();
     window.virtualKeyboard?.close();
+    window.gameSceneScaler?.apply();
     const startScreen = this.screens.start;
     if (!startScreen?.classList.contains('screen--active') || startScreen.classList.contains('is-closing')) {
       return;
@@ -4180,6 +4182,7 @@ class GameSceneScaler {
     this.app = document.getElementById('app');
     this.viewport = document.getElementById('office-scene-viewport');
     this.scene = document.getElementById('office-scene');
+    this.startScreen = document.getElementById('start-screen');
     this.gameScreen = document.getElementById('game-screen');
     this.hud = this.gameScreen?.querySelector('.hud') || null;
     this.kbdBar = document.getElementById('mobile-kbd-bar');
@@ -4284,6 +4287,28 @@ class GameSceneScaler {
         document.getElementById('cheat-confirm-btn')?.click();
       }
     });
+
+    // Tapping backdrop outside upright portrait name-entry modal dismisses keyboard & returns to landscape menu
+    const nameOverlay = this.startScreen?.querySelector('.name-modal-overlay');
+    nameOverlay?.addEventListener('click', (e) => {
+      if (e.target === nameOverlay && document.body.classList.contains('is-mobile-name-kbd-portrait')) {
+        document.getElementById('player-name-input')?.blur();
+        window.virtualKeyboard?.close();
+      }
+    });
+
+    // Sync when built-in virtual keyboard opens/closes
+    if (typeof MutationObserver !== 'undefined') {
+      let lastVkbd = document.body.classList.contains('is-vkbd-open');
+      this._vkbdObserver = new MutationObserver(() => {
+        const nowVkbd = document.body.classList.contains('is-vkbd-open');
+        if (nowVkbd !== lastVkbd) {
+          lastVkbd = nowVkbd;
+          this._scheduleApply();
+        }
+      });
+      this._vkbdObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
   }
 
   _syncKeyboardBar() {
@@ -4407,10 +4432,21 @@ class GameSceneScaler {
     rootStyle.setProperty('--app-h', `${appH}px`);
 
     // Always lock mobile landscape across ALL screens (cover, loading/start, game, endings, replay)
+    const isVkbdForName =
+      document.body.classList.contains('is-vkbd-open') &&
+      window.virtualKeyboard?.targetInput?.id === 'player-name-input';
+    const isNameInputPortrait = Boolean(
+      isMobilePortrait &&
+      this.startScreen?.classList.contains('screen--active') &&
+      !this.startScreen.classList.contains('is-closing') &&
+      ((isInputFocused && activeEl.id === 'player-name-input') || isVkbdForName)
+    );
+
     document.body.classList.toggle('is-mobile-landscape', isMobileMode);
     document.body.classList.toggle('is-mobile-landscape-rot', isMobilePortrait);
     document.body.classList.toggle('is-mobile-kbd-open', isKeyboardOpen);
     document.body.classList.toggle('is-mobile-kbd-landscape', isKeyboardLandscape);
+    document.body.classList.toggle('is-mobile-name-kbd-portrait', isNameInputPortrait);
 
     this._syncKeyboardBar();
 

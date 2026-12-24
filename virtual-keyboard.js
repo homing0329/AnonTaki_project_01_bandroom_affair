@@ -729,8 +729,11 @@
         this.el.classList.add('vkbd--in-dialog');
       } else {
         this._boundDialog = null;
-        const app = document.getElementById('app') || document.body;
-        app.appendChild(this.el);
+        // On portrait-locked mobile, mount on document.body so virtual keyboard stays upright portrait alongside the upright name card
+        const mountParent = document.body.classList.contains('is-mobile-landscape-rot')
+          ? document.body
+          : (document.getElementById('app') || document.body);
+        mountParent.appendChild(this.el);
         this.el.classList.remove('vkbd--in-dialog');
       }
 
