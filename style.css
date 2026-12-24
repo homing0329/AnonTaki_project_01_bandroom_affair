@@ -5752,6 +5752,17 @@ body.is-horror-mode .hud {
   visibility: hidden !important;
   opacity: 0 !important;
   pointer-events: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body.is-horror-mode .hud,
+body.is-horror-mode .hud * {
+  animation: none !important;
+  transition: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 body.is-horror-mode .floating-dock,
@@ -5781,6 +5792,8 @@ body.is-horror-mode .office-scene::before {
   inset: 0;
   background: url('Pics/bg.webp?v=2') center / cover no-repeat;
   filter: grayscale(0.94) brightness(0.32) contrast(1.2);
+  transform: translateZ(0);
+  backface-visibility: hidden;
   z-index: 0;
   pointer-events: none;
 }
@@ -5827,11 +5840,9 @@ body.is-horror-mode .character-group--de {
 }
 
 body.is-horror-mode .office-scene .character__sprite--image {
-  filter:
-    saturate(0.84)
-    brightness(0.8)
-    contrast(1.12)
-    drop-shadow(0 8px 16px rgba(0, 0, 0, 0.85));
+  filter: saturate(0.84) brightness(0.78) contrast(1.12);
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 body.is-horror-mode .office-scene.is-horror-jolt-a {
@@ -5928,36 +5939,36 @@ body.is-horror-mode .office-scene.is-horror-jolt-b {
 }
 
 .horror-dialogue__text.is-tremor-mild {
-  animation: horror-text-tremor-mild 0.14s infinite steps(2, end);
+  animation: horror-text-tremor-mild 0.14s infinite linear;
 }
 
 .horror-dialogue__text.is-tremor-medium {
-  animation: horror-text-tremor-medium 0.1s infinite steps(2, end);
+  animation: horror-text-tremor-medium 0.1s infinite linear;
 }
 
 .horror-dialogue__text.is-tremor-intense {
-  animation: horror-text-tremor-intense 0.07s infinite steps(2, end);
+  animation: horror-text-tremor-intense 0.07s infinite linear;
 }
 
 @keyframes horror-text-tremor-mild {
-  0% { transform: translate(0, 0); }
-  50% { transform: translate(-1px, 1px); }
-  100% { transform: translate(1px, -1px); }
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-1px, 1px, 0); }
+  100% { transform: translate3d(1px, -1px, 0); }
 }
 
 @keyframes horror-text-tremor-medium {
-  0% { transform: translate(-1.5px, 1px); }
-  33% { transform: translate(2px, -1.5px); }
-  66% { transform: translate(-2px, -1px); }
-  100% { transform: translate(1.5px, 1.5px); }
+  0% { transform: translate3d(-1.5px, 1px, 0); }
+  33% { transform: translate3d(2px, -1.5px, 0); }
+  66% { transform: translate3d(-2px, -1px, 0); }
+  100% { transform: translate3d(1.5px, 1.5px, 0); }
 }
 
 @keyframes horror-text-tremor-intense {
-  0% { transform: translate(-3px, 2px) scale(1.01); }
-  25% { transform: translate(3px, -2.5px) scale(0.995); }
-  50% { transform: translate(-2.5px, -2px) scale(1.015); }
-  75% { transform: translate(3.5px, 2px) scale(1); }
-  100% { transform: translate(-2px, 1px) scale(1.01); }
+  0% { transform: translate3d(-3px, 2px, 0); }
+  25% { transform: translate3d(3px, -2.5px, 0); }
+  50% { transform: translate3d(-2.5px, -2px, 0); }
+  75% { transform: translate3d(3.5px, 2px, 0); }
+  100% { transform: translate3d(-2px, 1px, 0); }
 }
 
 .horror-dialogue__next {
@@ -6014,21 +6025,41 @@ body.is-horror-mode .ending-overlay::after {
 body.is-horror-mode .ending-overlay__image {
   object-fit: cover;
   filter: brightness(0.56) contrast(1.28) saturate(0.68);
-  will-change: opacity, transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
+body.is-horror-mode .ending-overlay.is-horror-fade-in::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: #000000;
+  pointer-events: none;
+  will-change: opacity;
+  animation: horrorVeilFadeOut 3s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
 body.is-horror-mode .ending-overlay.is-horror-fade-in .ending-overlay__image {
-  animation: horrorCgFadeIn 3s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: horrorCgScaleIn 3s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
-@keyframes horrorCgFadeIn {
+@keyframes horrorVeilFadeOut {
   0% {
-    opacity: 0;
-    transform: scale(1.06);
+    opacity: 1;
   }
   100% {
-    opacity: 1;
-    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes horrorCgScaleIn {
+  0% {
+    transform: scale(1.06) translateZ(0);
+  }
+  100% {
+    transform: scale(1) translateZ(0);
   }
 }
 
@@ -6099,22 +6130,79 @@ body.is-horror-mode .ending-overlay.is-horror-fade-in .ending-overlay__image {
   transform: scale(0.97);
 }
 
-/* Topmost Full-Screen Static Noise Layer (Must Always Sit Above Everything) */
-.horror-noise-canvas {
+/* Topmost Full-Screen Static Noise Layer (100% CoreAnimation GPU-Composited) */
+.horror-noise-layer {
   position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
   z-index: 999999 !important;
   pointer-events: none !important;
-  image-rendering: pixelated;
-  will-change: contents;
-  transform: translateZ(0);
+  overflow: hidden;
   contain: strict;
 }
 
-.horror-noise-canvas[hidden] {
+.horror-noise-layer[hidden] {
   display: none !important;
+}
+
+.horror-noise__grain,
+.horror-noise__crimson {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% + 256px);
+  height: calc(100% + 256px);
+  background-repeat: repeat;
+  background-size: 256px 256px;
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+}
+
+.horror-noise__bands {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.horror-noise__band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 12px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform: translate3d(0, -100px, 0);
+  opacity: 0;
+  backface-visibility: hidden;
+}
+
+.horror-noise__band--light {
+  background: rgba(235, 235, 242, 0.14);
+}
+
+.horror-noise__band--crimson {
+  background: rgba(220, 0, 18, 0.19);
+}
+
+.horror-noise__vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.14) 0px,
+      rgba(0, 0, 0, 0.14) 2px,
+      transparent 2px,
+      transparent 4px
+    ),
+    radial-gradient(
+      ellipse at 50% 48%,
+      rgba(0, 0, 0, 0) 32%,
+      rgba(0, 0, 0, 0.44) 100%
+    );
 }
 
 

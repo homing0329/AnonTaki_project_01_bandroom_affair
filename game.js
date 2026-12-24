@@ -769,6 +769,7 @@ class CharacterAnimationManager {
 
   showHorrorState(stage = 0) {
     this.stop({ includeA: true });
+    this.hideDEBreath();
     this.elements.DE?.classList.remove('is-kissing');
     this.setAImage(GAME_CONFIG.characterAssets.A.horror);
     const bcHorror = GAME_CONFIG.characterAssets.BC.horror;
@@ -2858,251 +2859,255 @@ class AssetPreloader {
 }
 
 /* =============================================================================
- * HORROR NOISE CONTROLLER — Topmost Full-Screen Progressive Static & Glitch
+ * HORROR NOISE CONTROLLER — Topmost Full-Screen GPU-Composited Static & Glitch
+ * Zero per-frame CPU pixel writes / zero putImageData IPC (CoreAnimation-native)
  * ============================================================================= */
 
 class HorrorNoiseController {
   constructor() {
-    this.canvas = document.getElementById('horror-noise-canvas');
-    this.ctx = this.canvas ? this.canvas.getContext('2d', { alpha: true }) : null;
-    this.bufferWidth = 240;
-    this.bufferHeight = 135;
-    this.frameIntervalMs = 45; // ~22 FPS authentic analog static cadence
+    this.root = document.getElementById('horror-noise-canvas');
+    this.grainEl = this.root ? this.root.querySelector('.horror-noise__grain') : null;
+    this.crimsonEl = this.root ? this.root.querySelector('.horror-noise__crimson') : null;
+    this.bandsEl = this.root ? this.root.querySelector('.horror-noise__bands') : null;
+    this.lightBandEl = this.root ? this.root.querySelector('.horror-noise__band--light') : null;
+    this.crimsonBandEl = this.root ? this.root.querySelector('.horror-noise__band--crimson') : null;
+    this.vignetteEl = this.root ? this.root.querySelector('.horror-noise__vignette') : null;
     this.step = 0; // 0..7
-    this.burst = 0; // 0..1 click glitch burst
+    this.frameIntervalMs = 50; // ~20 FPS authentic analog static cadence
     this._running = false;
-    this._rafId = null;
-    this._lastFrameTime = 0;
-    this._lastBurstTime = 0;
-    this._forceNextFrame = false;
-    this._imageData = null;
-    this._pixels32 = null;
-    this._vignetteCanvas = null;
-    this._vignetteCtx = null;
-    this._vignetteStep = -1;
+    this._tilesReady = false;
+    this._timerId = null;
+    this._burstAnimations = [];
     this._rngState = ((Date.now() ^ 0x5f3759df) >>> 0) || 0x9e3779b9;
-    this._boundLoop = this._loop.bind(this);
+    this._boundTick = this._tick.bind(this);
 
-    const endianTest = new ArrayBuffer(4);
-    new Uint32Array(endianTest)[0] = 0x0a0b0c0d;
-    this._isLittleEndian = new Uint8Array(endianTest)[0] === 0x0d;
+    // Pre-bake tiny static PNG tiles lazily on idle so startup is instant
+    if (this.root) {
+      const scheduleBake = () => this._ensureNoiseTiles();
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(scheduleBake, { timeout: 600 });
+      } else {
+        setTimeout(scheduleBake, 200);
+      }
+    }
+  }
 
-    if (this.canvas && this.ctx) {
-      this.canvas.width = this.bufferWidth;
-      this.canvas.height = this.bufferHeight;
-      this._imageData = this.ctx.createImageData(this.bufferWidth, this.bufferHeight);
-      if (this._isLittleEndian) {
-        this._pixels32 = new Uint32Array(this._imageData.data.buffer);
+  _ensureNoiseTiles() {
+    if (this._tilesReady || !this.root) return;
+    this._tilesReady = true;
+
+    const tileSize = 256;
+    const blockSize = 4; // Crisp 4x4 analog static blocks (no image-rendering: pixelated needed)
+    const cells = tileSize / blockSize;
+
+    const makeTileUrl = (isCrimson) => {
+      const c = document.createElement('canvas');
+      c.width = tileSize;
+      c.height = tileSize;
+      const ctx = c.getContext('2d');
+      if (!ctx) return '';
+
+      const img = ctx.createImageData(tileSize, tileSize);
+      const data = img.data;
+      let seed = isCrimson ? 0x6c8e9cf5 : 0x5f3759df;
+
+      const densityThreshold = isCrimson ? Math.floor(0.20 * 65535) : Math.floor(0.36 * 65535);
+
+      for (let cy = 0; cy < cells; cy++) {
+        for (let cx = 0; cx < cells; cx++) {
+          seed ^= seed << 13;
+          seed ^= seed >>> 17;
+          seed ^= seed << 5;
+
+          if ((seed & 0xffff) >= densityThreshold) continue;
+
+          seed ^= seed << 13;
+          seed ^= seed >>> 17;
+          seed ^= seed << 5;
+
+          let r;
+          let g;
+          let b;
+          let a;
+
+          if (isCrimson) {
+            r = 180 + ((((seed >>> 16) & 0xff) * 75) >>> 8);
+            g = (seed >>> 24) & 0x0f;
+            b = (seed >>> 28) & 0x0f;
+            a = 55 + (((seed & 0xff) * 165) >>> 8);
+          } else {
+            const lum = ((seed >>> 16) & 0xff) < 145
+              ? (155 + (((seed >>> 24) * 100) >>> 8))
+              : (((seed >>> 24) * 52) >>> 8);
+            r = lum;
+            g = lum;
+            b = lum;
+            a = 38 + (((seed & 0xff) * 155) >>> 8);
+          }
+
+          const baseY = cy * blockSize;
+          const baseX = cx * blockSize;
+          for (let dy = 0; dy < blockSize; dy++) {
+            let rowIdx = ((baseY + dy) * tileSize + baseX) * 4;
+            for (let dx = 0; dx < blockSize; dx++, rowIdx += 4) {
+              data[rowIdx] = r;
+              data[rowIdx + 1] = g;
+              data[rowIdx + 2] = b;
+              data[rowIdx + 3] = a;
+            }
+          }
+        }
+      }
+
+      ctx.putImageData(img, 0, 0);
+      return c.toDataURL('image/png');
+    };
+
+    const grainUrl = makeTileUrl(false);
+    const crimsonUrl = makeTileUrl(true);
+
+    if (this.grainEl && grainUrl) {
+      this.grainEl.style.backgroundImage = `url("${grainUrl}")`;
+    }
+    if (this.crimsonEl && crimsonUrl) {
+      this.crimsonEl.style.backgroundImage = `url("${crimsonUrl}")`;
+    }
+  }
+
+  _cancelBurstAnimations() {
+    for (let i = 0; i < this._burstAnimations.length; i++) {
+      try {
+        this._burstAnimations[i].cancel();
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    this._burstAnimations.length = 0;
+  }
+
+  _applyStepVisuals(withBurst) {
+    const t = this.step / 7; // 0.0 -> 1.0 across 8 lines
+    const grainOpacity = 0.28 + t * 0.54;
+    const crimsonOpacity = 0.05 + Math.pow(t, 1.35) * 0.85;
+    const bandsOpacity = 0.25 + t * 0.75;
+    const vignetteOpacity = 0.36 + t * 0.64;
+
+    if (this.grainEl) this.grainEl.style.opacity = grainOpacity.toFixed(3);
+    if (this.crimsonEl) this.crimsonEl.style.opacity = crimsonOpacity.toFixed(3);
+    if (this.bandsEl) this.bandsEl.style.opacity = bandsOpacity.toFixed(3);
+    if (this.vignetteEl) this.vignetteEl.style.opacity = vignetteOpacity.toFixed(3);
+
+    this._cancelBurstAnimations();
+    if (withBurst && typeof Element.prototype.animate === 'function') {
+      const grainPeak = Math.min(1, grainOpacity + 0.26);
+      const crimsonPeak = Math.min(1, crimsonOpacity + 0.32);
+      const bandsPeak = Math.min(1, bandsOpacity + 0.35);
+
+      if (this.grainEl) {
+        this._burstAnimations.push(
+          this.grainEl.animate(
+            [{ opacity: grainPeak }, { opacity: grainOpacity }],
+            { duration: 210, easing: 'ease-out' }
+          )
+        );
+      }
+      if (this.crimsonEl) {
+        this._burstAnimations.push(
+          this.crimsonEl.animate(
+            [{ opacity: crimsonPeak }, { opacity: crimsonOpacity }],
+            { duration: 220, easing: 'ease-out' }
+          )
+        );
+      }
+      if (this.bandsEl) {
+        this._burstAnimations.push(
+          this.bandsEl.animate(
+            [{ opacity: bandsPeak }, { opacity: bandsOpacity }],
+            { duration: 190, easing: 'ease-out' }
+          )
+        );
+      }
+    }
+  }
+
+  _nextRand() {
+    let s = this._rngState;
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    this._rngState = s || 0x9e3779b9;
+    return this._rngState >>> 0;
+  }
+
+  _tick() {
+    if (!this._running) return;
+    const r1 = this._nextRand();
+    const r2 = this._nextRand();
+
+    // 4px-aligned integer GPU translate3d shifts (zero repaint, zero putImageData, zero WebKit steps() fallback)
+    if (this.grainEl) {
+      const gx = (r1 & 63) << 2;
+      const gy = ((r1 >>> 6) & 63) << 2;
+      this.grainEl.style.transform = `translate3d(-${gx}px, -${gy}px, 0)`;
+    }
+    if (this.crimsonEl) {
+      const cx = (r2 & 63) << 2;
+      const cy = ((r2 >>> 6) & 63) << 2;
+      this.crimsonEl.style.transform = `translate3d(-${cx}px, -${cy}px, 0)`;
+    }
+
+    const t = this.step / 7;
+    if (this.lightBandEl) {
+      if (((r1 >>> 12) & 0xff) < (24 + t * 55)) {
+        const yPct = ((r1 >>> 20) & 0x7f) % 94;
+        const scaleY = (0.45 + (((r1 >>> 27) & 0x0f) / 15) * (0.9 + t * 1.1)).toFixed(2);
+        this.lightBandEl.style.transform = `translate3d(0, ${yPct}vh, 0) scaleY(${scaleY})`;
+        this.lightBandEl.style.opacity = '0.8';
+      } else {
+        this.lightBandEl.style.opacity = '0';
+      }
+    }
+    if (this.crimsonBandEl) {
+      if (((r2 >>> 12) & 0xff) < (14 + t * 68)) {
+        const yPct = ((r2 >>> 20) & 0x7f) % 94;
+        const scaleY = (0.5 + (((r2 >>> 27) & 0x0f) / 15) * (1.1 + t * 1.4)).toFixed(2);
+        this.crimsonBandEl.style.transform = `translate3d(0, ${yPct}vh, 0) scaleY(${scaleY})`;
+        this.crimsonBandEl.style.opacity = '0.88';
+      } else {
+        this.crimsonBandEl.style.opacity = '0';
       }
     }
   }
 
   start(initialStep = 0) {
-    if (!this.canvas || !this.ctx) return;
+    if (!this.root) return;
+    this._ensureNoiseTiles();
     this.step = Math.max(0, Math.min(7, initialStep));
-    this.burst = 0.45;
-    const now = performance.now();
-    this._lastBurstTime = now;
-    this._lastFrameTime = 0;
-    this._forceNextFrame = true;
-    this._ensureVignette(this.step);
-    this.canvas.hidden = false;
-    if (!this._running) {
-      this._running = true;
-      this._rafId = requestAnimationFrame(this._boundLoop);
+    this._running = true;
+    this.root.hidden = false;
+    this._applyStepVisuals(true);
+    this._tick();
+    if (!this._timerId) {
+      this._timerId = setInterval(this._boundTick, this.frameIntervalMs);
     }
   }
 
   setStep(stepIndex, withBurst = true) {
-    const nextStep = Math.max(0, Math.min(7, stepIndex));
-    if (nextStep !== this.step) {
-      this.step = nextStep;
-      this._ensureVignette(this.step);
-    }
-    if (withBurst) {
-      this.burst = 1;
-      this._lastBurstTime = performance.now();
-      this._forceNextFrame = true;
-    }
+    this.step = Math.max(0, Math.min(7, stepIndex));
+    if (!this._running || !this.root) return;
+    this._applyStepVisuals(withBurst);
+    if (withBurst) this._tick();
   }
 
   stop() {
     this._running = false;
-    this._forceNextFrame = false;
-    if (this._rafId) {
-      cancelAnimationFrame(this._rafId);
-      this._rafId = null;
+    if (this._timerId) {
+      clearInterval(this._timerId);
+      this._timerId = null;
     }
-    if (this.ctx && this.canvas) {
-      this.ctx.clearRect(0, 0, this.bufferWidth, this.bufferHeight);
-      this.canvas.hidden = true;
-    }
-  }
-
-  _ensureVignette(step) {
-    if (this._vignetteStep === step && this._vignetteCanvas) return;
-    if (!this._vignetteCanvas) {
-      this._vignetteCanvas = document.createElement('canvas');
-      this._vignetteCanvas.width = this.bufferWidth;
-      this._vignetteCanvas.height = this.bufferHeight;
-      this._vignetteCtx = this._vignetteCanvas.getContext('2d');
-    }
-    const vctx = this._vignetteCtx;
-    if (!vctx) return;
-
-    const w = this.bufferWidth;
-    const h = this.bufferHeight;
-    const t = step / 7;
-    vctx.clearRect(0, 0, w, h);
-
-    const innerRadius = w * (0.42 - t * 0.14);
-    const outerRadius = w * 0.74;
-    const grad = vctx.createRadialGradient(
-      w * 0.5,
-      h * 0.48,
-      Math.max(10, innerRadius),
-      w * 0.5,
-      h * 0.5,
-      outerRadius
-    );
-    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    grad.addColorStop(1, `rgba(0, 0, 0, ${(0.12 + t * 0.30).toFixed(3)})`);
-    vctx.fillStyle = grad;
-    vctx.fillRect(0, 0, w, h);
-    this._vignetteStep = step;
-  }
-
-  _loop(now) {
-    if (!this._running) return;
-    if (this._forceNextFrame || (now - this._lastFrameTime) >= this.frameIntervalMs) {
-      this._forceNextFrame = false;
-      this._lastFrameTime = now;
-      this._renderFrame(now);
-    }
-    this._rafId = requestAnimationFrame(this._boundLoop);
-  }
-
-  _renderFrame(now) {
-    if (!this.ctx || !this._imageData) return;
-
-    if (this.burst > 0) {
-      const elapsed = now - this._lastBurstTime;
-      this.burst = Math.max(0, 1 - elapsed / 200);
-    }
-
-    const t = this.step / 7; // 0.0 -> 1.0 across 8 lines
-    const eff = Math.min(1, t + this.burst * 0.24);
-
-    const w = this.bufferWidth;
-    const h = this.bufferHeight;
-
-    const grainDensity = 0.10 + eff * 0.26;
-    const maxAlpha = (24 + eff * 62) | 0;
-    const redChance = 0.015 + Math.pow(t, 1.35) * 0.18 + this.burst * 0.07;
-    const grainThreshold = (grainDensity * 65535) | 0;
-    const redThreshold = (redChance * 255) | 0;
-    const scanlineAlpha = (8 + eff * 16) | 0;
-
-    let seed = this._rngState;
-    const pixels32 = this._pixels32;
-
-    if (pixels32) {
-      const scanlinePixel = (scanlineAlpha << 24);
-      let idx = 0;
-
-      for (let y = 0; y < h; y++) {
-        const isScanline = (y & 1) === 1;
-        const emptyPixel = isScanline ? scanlinePixel : 0;
-
-        for (let x = 0; x < w; x++, idx++) {
-          seed ^= seed << 13;
-          seed ^= seed >>> 17;
-          seed ^= seed << 5;
-
-          if ((seed & 0xffff) < grainThreshold) {
-            seed ^= seed << 13;
-            seed ^= seed >>> 17;
-            seed ^= seed << 5;
-
-            const alpha = ((seed & 0xff) * maxAlpha) >>> 8;
-            if (((seed >>> 8) & 0xff) < redThreshold) {
-              const r = 175 + ((((seed >>> 16) & 0xff) * 80) >>> 8);
-              const g = ((seed >>> 24) & 0x0f);
-              const b = ((seed >>> 28) & 0x0f);
-              let a = alpha + (alpha >>> 3);
-              if (a > 200) a = 200;
-              pixels32[idx] = (a << 24) | (b << 16) | (g << 8) | r;
-            } else {
-              const lum = ((seed >>> 16) & 0xff) < 141
-                ? (150 + (((seed >>> 24) * 105) >>> 8))
-                : (((seed >>> 24) * 55) >>> 8);
-              let a = isScanline ? alpha + 10 : alpha;
-              if (a > 210) a = 210;
-              pixels32[idx] = (a << 24) | (lum << 16) | (lum << 8) | lum;
-            }
-          } else {
-            pixels32[idx] = emptyPixel;
-          }
-        }
-      }
-    } else {
-      const data = this._imageData.data;
-      let idx = 0;
-      for (let y = 0; y < h; y++) {
-        const isScanline = (y & 1) === 1;
-        for (let x = 0; x < w; x++, idx += 4) {
-          seed ^= seed << 13;
-          seed ^= seed >>> 17;
-          seed ^= seed << 5;
-          if ((seed & 0xffff) < grainThreshold) {
-            seed ^= seed << 13;
-            seed ^= seed >>> 17;
-            seed ^= seed << 5;
-            const alpha = ((seed & 0xff) * maxAlpha) >>> 8;
-            if (((seed >>> 8) & 0xff) < redThreshold) {
-              data[idx] = 175 + ((((seed >>> 16) & 0xff) * 80) >>> 8);
-              data[idx + 1] = ((seed >>> 24) & 0x0f);
-              data[idx + 2] = ((seed >>> 28) & 0x0f);
-              data[idx + 3] = Math.min(200, alpha + (alpha >>> 3));
-            } else {
-              const lum = ((seed >>> 16) & 0xff) < 141
-                ? (150 + (((seed >>> 24) * 105) >>> 8))
-                : (((seed >>> 24) * 55) >>> 8);
-              data[idx] = lum;
-              data[idx + 1] = lum;
-              data[idx + 2] = lum;
-              data[idx + 3] = isScanline ? Math.min(210, alpha + 10) : alpha;
-            }
-          } else {
-            data[idx] = 0;
-            data[idx + 1] = 0;
-            data[idx + 2] = 0;
-            data[idx + 3] = isScanline ? scanlineAlpha : 0;
-          }
-        }
-      }
-    }
-
-    this._rngState = seed || 0x9e3779b9;
-    this.ctx.putImageData(this._imageData, 0, 0);
-
-    // Horizontal analog glitch / tear bands
-    const bandCount = Math.floor(1 + eff * 3.5 + this.burst * 2.5);
-    for (let b = 0; b < bandCount; b++) {
-      if (Math.random() > 0.38 + eff * 0.42) continue;
-      const bandY = Math.floor(Math.random() * h);
-      const bandH = 1 + Math.floor(Math.random() * (1 + eff * 3.5));
-      const isCrimsonBand = Math.random() < (0.16 + t * 0.42);
-      const bandAlpha = (0.035 + eff * 0.11) * Math.random();
-      this.ctx.fillStyle = isCrimsonBand
-        ? `rgba(220, 0, 18, ${bandAlpha.toFixed(3)})`
-        : `rgba(235, 235, 242, ${(bandAlpha * 0.8).toFixed(3)})`;
-      this.ctx.fillRect(0, bandY, w, bandH);
-    }
-
-    // Cached peripheral vignette (re-rendered only when dialogue step changes)
-    if (this._vignetteCanvas) {
-      this.ctx.drawImage(this._vignetteCanvas, 0, 0);
+    this._cancelBurstAnimations();
+    if (this.root) {
+      this.root.hidden = true;
     }
   }
 }
@@ -4134,6 +4139,9 @@ class GameManager {
   returnToMenu() {
     this._startSessionId += 1;
     this.gamePhase = 'menu';
+    this.playerName = '';
+    this.ui.clearPlayerNameInput();
+    window.virtualKeyboard?.close();
     this._activeKissPointerId = null;
     this._pauseReasons.clear();
     this.isPaused = false;
