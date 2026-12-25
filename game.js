@@ -73,6 +73,22 @@ const GAME_CONFIG = {
     stepCooldownMs: 220,
   },
 
+  demo: {
+    idleTriggerMs: 10000,
+    playerName: 'DEMO',
+    caughtWindowSec: 20,
+    forcePrepareAtSec: 9,
+    kissStartDelayMinMs: 280,
+    kissStartDelayMaxMs: 520,
+    kissStopDelayMinMs: 180,
+    kissStopDelayMaxMs: 320,
+    endingImageIntroMs: 950,
+    endingLineIntervalMs: 850,
+    settlementHoldMs: 2000,
+    exitArmDelayMs: 200,
+    mouseMoveThresholdPx: 8,
+  },
+
   horror: {
     introStage1DurationMs: 2000,
     introStage2DurationMs: 2000,
@@ -426,6 +442,14 @@ class BossStateMachine {
     if (this.state !== GAME_CONFIG.bossStates.LOOKING) return false;
     if (!this.isKissing()) return false;
     this._triggerCaught();
+    return true;
+  }
+
+  forcePrepareIfIdle() {
+    if (!this._running || this._paused) return false;
+    if (this.state !== GAME_CONFIG.bossStates.IDLE) return false;
+    this._clearTimer();
+    this._runPrepare();
     return true;
   }
 
@@ -1551,6 +1575,8 @@ const I18N = {
     cheatResultSpeedMsg: '⚡ {bpm}BPM（{mult}x 速度）已開啟！',
     cheatResultFailMsg: '輸入的秘籍不正確，請確認後再試。',
     horrorReturnBtn: '返回開始頁面',
+    demoBannerTitle: '遊戲示範影片',
+    demoBannerHint: '點擊任意處返回首頁',
     openKeyboardBtn: '開啟虛擬鍵盤',
     vkbdTitle: '螢幕鍵盤',
     vkbdClose: '收起鍵盤',
@@ -1693,6 +1719,8 @@ const I18N = {
     cheatResultSpeedMsg: '⚡ {bpm}BPM（{mult}x 速度）已开启！',
     cheatResultFailMsg: '输入的秘技不正确，请确认后再试。',
     horrorReturnBtn: '返回开始页面',
+    demoBannerTitle: '游戏示范影片',
+    demoBannerHint: '点击任意处返回首页',
     openKeyboardBtn: '打开虚拟键盘',
     vkbdTitle: '屏幕键盘',
     vkbdClose: '收起键盘',
@@ -1835,6 +1863,8 @@ const I18N = {
     cheatResultSpeedMsg: '⚡ {bpm}BPM ({mult}x speed) activated!',
     cheatResultFailMsg: 'The entered cheat code is invalid. Please try again.',
     horrorReturnBtn: 'Return to Title',
+    demoBannerTitle: 'GAMEPLAY DEMO',
+    demoBannerHint: 'Click anywhere to return to title',
     openKeyboardBtn: 'Open Virtual Keyboard',
     vkbdTitle: 'Virtual Keyboard',
     vkbdClose: 'Close Keyboard',
@@ -2262,6 +2292,7 @@ class UIManager {
 
     window.gameSceneScaler?.apply();
     requestAnimationFrame(() => window.gameSceneScaler?.apply());
+    window.gameManager?.demoController?.syncIdleWatch();
   }
 
   closeNameModal() {
@@ -2287,6 +2318,7 @@ class UIManager {
         this.gameplayHelp.hidden = true;
         this.gameplayHelp.classList.remove('is-active');
       }
+      window.gameManager?.demoController?.syncIdleWatch();
     }, 350);
   }
 
@@ -3116,6 +3148,339 @@ class HorrorNoiseController {
  * GAME MANAGER
  * ============================================================================= */
 
+/* =============================================================================
+ * DEMO / ATTRACT MODE CONTROLLER
+ * Triggers only when idle on the cover screen for 10 seconds.
+ * Plays a full automated gameplay loop: kisses safely until the last 20s,
+ * gets caught inside the last 20s, plays the full BAD END sequence quickly
+ * into the settlement screen, waits 2s, and loops until mouse move or click.
+ * ============================================================================= */
+
+class DemoModeController {
+  constructor(gameManager) {
+    this.game = gameManager;
+    this.bannerEl = document.getElementById('demo-banner');
+    this.isActive = false;
+    this._idleTimerId = null;
+    this._aiTimerId = null;
+    this._loopTimerId = null;
+    this._pendingAfterPreload = false;
+    this._armedAt = 0;
+    this._lastPointerPos = null;
+    this._pointerOrigin = null;
+    this._swallowClicksUntil = 0;
+
+    this._bindGlobalListeners();
+  }
+
+  _bindGlobalListeners() {
+    const onCoverActivity = (e) => {
+      if (e.type === 'pointermove' || e.type === 'mousemove') {
+        this._lastPointerPos = { x: e.clientX, y: e.clientY };
+      }
+      if (this.isActive) return;
+      if (this.isOnPureCoverScreen()) {
+        this._resetIdleTimer();
+      }
+    };
+
+    ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel'].forEach((evt) => {
+      window.addEventListener(evt, onCoverActivity, { passive: true });
+    });
+
+    const onDemoPointerMove = (e) => {
+      this._lastPointerPos = { x: e.clientX, y: e.clientY };
+      if (!this.isActive) return;
+      if (performance.now() < this._armedAt) {
+        this._pointerOrigin = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      if (!this._pointerOrigin) {
+        this._pointerOrigin = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      const dist = Math.hypot(
+        e.clientX - this._pointerOrigin.x,
+        e.clientY - this._pointerOrigin.y
+      );
+      if (dist >= GAME_CONFIG.demo.mouseMoveThresholdPx) {
+        this.stopDemo({ swallowClicks: false });
+      }
+    };
+
+    const onDemoExitInput = (e) => {
+      if (this.isActive) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') {
+          e.stopImmediatePropagation();
+        }
+        this.stopDemo({ swallowClicks: true });
+        return;
+      }
+      if (e.type === 'click' && performance.now() < this._swallowClicksUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') {
+          e.stopImmediatePropagation();
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', onDemoPointerMove, { capture: true, passive: true });
+    window.addEventListener('pointerdown', onDemoExitInput, { capture: true });
+    window.addEventListener('touchstart', onDemoExitInput, { capture: true, passive: false });
+    window.addEventListener('click', onDemoExitInput, { capture: true });
+    window.addEventListener('keydown', onDemoExitInput, { capture: true });
+  }
+
+  isOnPureCoverScreen() {
+    if (this.isActive || document.hidden) return false;
+    if (this.game.gamePhase !== 'menu') return false;
+    const screens = this.game.ui?.screens;
+    if (!screens) return false;
+    const coverActive = Boolean(screens.cover?.classList.contains('screen--active'));
+    const coverModalOpen = Boolean(screens.cover?.classList.contains('is-modal-open'));
+    const startActive = Boolean(screens.start?.classList.contains('screen--active'));
+    const gameActive = Boolean(screens.game?.classList.contains('screen--active'));
+    const endActive = Boolean(screens.end?.classList.contains('screen--active'));
+    if (!coverActive || coverModalOpen || startActive || gameActive || endActive) {
+      return false;
+    }
+    const anyModalOpen = Boolean(
+      this.game.leaderboard?.modal?.open ||
+      this.game.ui.cheatModal?.open ||
+      this.game.ui.cheatResultModal?.open ||
+      this.game.ui.rulesModal?.open ||
+      this.game.ui.creditsModal?.open ||
+      this.game.ui.exitConfirmModal?.open
+    );
+    return !anyModalOpen;
+  }
+
+  syncIdleWatch() {
+    if (this.isActive) return;
+    if (this.isOnPureCoverScreen()) {
+      this._resetIdleTimer();
+    } else {
+      this._clearIdleTimer();
+      this._pendingAfterPreload = false;
+    }
+  }
+
+  onPreloadComplete() {
+    if (this._pendingAfterPreload && this.isOnPureCoverScreen()) {
+      this._pendingAfterPreload = false;
+      this.startDemo();
+    }
+  }
+
+  onVisibilityChange(hidden) {
+    if (this.isActive) {
+      if (hidden) {
+        this._clearAiTimer();
+        this._clearLoopTimer();
+      } else if (this.game.gamePhase === 'playing') {
+        this.onBossStateChange(this.game.bossStateMachine.getState());
+      } else if (this.game.gamePhase === 'ended') {
+        this.onSettlementShown();
+      }
+      return;
+    }
+    this.syncIdleWatch();
+  }
+
+  _resetIdleTimer() {
+    this._clearIdleTimer();
+    this._idleTimerId = setTimeout(() => {
+      this._idleTimerId = null;
+      if (!this.isOnPureCoverScreen()) return;
+      if (!this.game.preloader?.isDone) {
+        this._pendingAfterPreload = true;
+        return;
+      }
+      this.startDemo();
+    }, GAME_CONFIG.demo.idleTriggerMs);
+  }
+
+  _clearIdleTimer() {
+    if (this._idleTimerId) {
+      clearTimeout(this._idleTimerId);
+      this._idleTimerId = null;
+    }
+  }
+
+  _clearAiTimer() {
+    if (this._aiTimerId) {
+      clearTimeout(this._aiTimerId);
+      this._aiTimerId = null;
+    }
+  }
+
+  _clearLoopTimer() {
+    if (this._loopTimerId) {
+      clearTimeout(this._loopTimerId);
+      this._loopTimerId = null;
+    }
+  }
+
+  startDemo() {
+    if (this.isActive) return;
+    if (!this.game.preloader?.isDone) return;
+    this._clearIdleTimer();
+    this._pendingAfterPreload = false;
+
+    this.isActive = true;
+    this._armedAt = performance.now() + GAME_CONFIG.demo.exitArmDelayMs;
+    this._pointerOrigin = this._lastPointerPos ? { ...this._lastPointerPos } : null;
+
+    document.body.classList.add('is-demo-mode');
+    if (this.bannerEl) this.bannerEl.hidden = false;
+
+    this._startDemoRun();
+  }
+
+  _startDemoRun() {
+    if (!this.isActive) return;
+    this._clearAiTimer();
+    this._clearLoopTimer();
+    this.game.startDemoRound();
+  }
+
+  onRoundStarted() {
+    if (!this.isActive || this.game.gamePhase !== 'playing') return;
+    if (
+      this.game.bossStateMachine.getState() === GAME_CONFIG.bossStates.IDLE &&
+      !this.game.kissSystem.getIsKissing() &&
+      !this._aiTimerId
+    ) {
+      this.onBossStateChange(GAME_CONFIG.bossStates.IDLE);
+    }
+  }
+
+  onBossStateChange(state) {
+    if (!this.isActive || this.game.gamePhase !== 'playing' || this.game.isPaused) return;
+    this._clearAiTimer();
+
+    const remaining = this.game.timerSystem
+      ? this.game.timerSystem.getRemaining()
+      : GAME_CONFIG.gameDuration;
+    const inCaughtWindow = remaining <= GAME_CONFIG.demo.caughtWindowSec;
+
+    if (state === GAME_CONFIG.bossStates.IDLE) {
+      const delay = randomMs(
+        GAME_CONFIG.demo.kissStartDelayMinMs,
+        GAME_CONFIG.demo.kissStartDelayMaxMs
+      );
+      this._aiTimerId = setTimeout(() => {
+        this._aiTimerId = null;
+        if (!this.isActive || this.game.gamePhase !== 'playing' || this.game.isPaused) return;
+        const curState = this.game.bossStateMachine.getState();
+        const curRemaining = this.game.timerSystem
+          ? this.game.timerSystem.getRemaining()
+          : GAME_CONFIG.gameDuration;
+        if (curState === GAME_CONFIG.bossStates.IDLE || curRemaining <= GAME_CONFIG.demo.caughtWindowSec) {
+          this.game._onKissStart();
+        }
+      }, delay);
+      return;
+    }
+
+    if (state === GAME_CONFIG.bossStates.PREPARE) {
+      if (inCaughtWindow) {
+        // 最後 20 秒內：刻意保持親吻直到被發現
+        if (!this.game.kissSystem.getIsKissing()) {
+          this.game._onKissStart();
+        }
+        return;
+      }
+
+      // 前 70 秒：在 PREPARE 期間及時放手，展示安全得分與連擊
+      const stopDelay = randomMs(
+        GAME_CONFIG.demo.kissStopDelayMinMs,
+        GAME_CONFIG.demo.kissStopDelayMaxMs
+      );
+      this._aiTimerId = setTimeout(() => {
+        this._aiTimerId = null;
+        if (!this.isActive || this.game.gamePhase !== 'playing' || this.game.isPaused) return;
+        const curRemaining = this.game.timerSystem
+          ? this.game.timerSystem.getRemaining()
+          : GAME_CONFIG.gameDuration;
+        if (curRemaining > GAME_CONFIG.demo.caughtWindowSec) {
+          this.game._onKissStop();
+        }
+      }, stopDelay);
+      return;
+    }
+
+    if (state === GAME_CONFIG.bossStates.LOOKING) {
+      if (inCaughtWindow) {
+        // 最後 20 秒內：確保觸發被發現
+        if (!this.game.kissSystem.getIsKissing()) {
+          this.game._onKissStart();
+        }
+      } else {
+        // 前 70 秒：確保處於安全停止狀態
+        if (this.game.kissSystem.getIsKissing()) {
+          this.game._onKissStop();
+        }
+      }
+    }
+  }
+
+  onTimerTick(remaining) {
+    if (!this.isActive || this.game.gamePhase !== 'playing' || this.game.isPaused) return;
+
+    if (remaining <= GAME_CONFIG.demo.caughtWindowSec) {
+      const state = this.game.bossStateMachine.getState();
+      if (state === GAME_CONFIG.bossStates.LOOKING && !this.game.kissSystem.getIsKissing()) {
+        this.game._onKissStart();
+        return;
+      }
+      if (
+        remaining <= GAME_CONFIG.demo.forcePrepareAtSec &&
+        state === GAME_CONFIG.bossStates.IDLE
+      ) {
+        this._clearAiTimer();
+        if (!this.game.kissSystem.getIsKissing()) {
+          this.game._onKissStart();
+        }
+        this.game.bossStateMachine.forcePrepareIfIdle();
+      }
+    }
+  }
+
+  onSettlementShown() {
+    if (!this.isActive) return;
+    this._clearAiTimer();
+    this._clearLoopTimer();
+    this._loopTimerId = setTimeout(() => {
+      this._loopTimerId = null;
+      if (!this.isActive) return;
+      this._startDemoRun();
+    }, GAME_CONFIG.demo.settlementHoldMs);
+  }
+
+  stopDemo({ swallowClicks = false } = {}) {
+    if (!this.isActive) return;
+    this.isActive = false;
+    this._clearAiTimer();
+    this._clearLoopTimer();
+    this._clearIdleTimer();
+    this._pointerOrigin = null;
+
+    if (swallowClicks) {
+      this._swallowClicksUntil = performance.now() + 260;
+    }
+
+    document.body.classList.remove('is-demo-mode');
+    if (this.bannerEl) this.bannerEl.hidden = true;
+
+    this.game.exitDemoToCover();
+    this.syncIdleWatch();
+  }
+}
+
 class GameManager {
   constructor() {
     this.langManager = new LanguageManager();
@@ -3145,7 +3510,10 @@ class GameManager {
 
     this.bossStateMachine = new BossStateMachine({
       characterAnim: this.characterAnim,
-      onStateChange: (state) => this.ui.updateBossWarning(state),
+      onStateChange: (state) => {
+        this.ui.updateBossWarning(state);
+        this.demoController?.onBossStateChange(state);
+      },
       isKissing: () => this.kissSystem.getIsKissing(),
       onCaught: () => this._onCaught(),
     });
@@ -3196,10 +3564,13 @@ class GameManager {
       }
     });
 
+    this.demoController = new DemoModeController(this);
+
     this._initPreloader();
     this._bindEvents();
     this.ui.showScreen('cover');
     this.ui.updateBossWarning(GAME_CONFIG.bossStates.IDLE);
+    this.demoController.syncIdleWatch();
   }
 
   _initPreloader() {
@@ -3237,6 +3608,7 @@ class GameManager {
         setTimeout(() => {
           container?.classList.add('is-hidden');
         }, 700);
+        this.demoController?.onPreloadComplete();
       },
     });
 
@@ -3453,12 +3825,14 @@ class GameManager {
       }
     });
     document.addEventListener('visibilitychange', () => {
-      if (this.gamePhase !== 'playing') return;
-      if (document.hidden) {
-        this._pauseGame('visibility');
-      } else {
-        this._resumeGame('visibility');
+      if (this.gamePhase === 'playing') {
+        if (document.hidden) {
+          this._pauseGame('visibility');
+        } else {
+          this._resumeGame('visibility');
+        }
       }
+      this.demoController?.onVisibilityChange(document.hidden);
     });
 
     // Menu & end-screen keyboard shortcuts (Enter / Space / Esc)
@@ -3662,6 +4036,105 @@ class GameManager {
     }
     this.ui.endPanelController?.reset();
     this.startGame();
+  }
+
+  isDemoMode() {
+    return Boolean(this.demoController?.isActive);
+  }
+
+  startDemoRound() {
+    if (!this.preloader?.isDone || !this.isDemoMode()) return;
+    window.virtualKeyboard?.close();
+    const sessionId = ++this._startSessionId;
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    window.scrollTo(0, 0);
+    document.body.classList.remove('is-viewing-end-bg');
+
+    this.playerName = GAME_CONFIG.demo.playerName;
+    this._activeKissPointerId = null;
+    this._pauseReasons.clear();
+    this.isPaused = false;
+
+    // Demo 模式一律以標準難度與速度示範（不套用也不覆蓋玩家的作弊設定）
+    this.kissSystem.setCustomSpeed(null);
+    this.bossStateMachine.setInvincible(false);
+    this.ui.updateHUDCheatBadge(null);
+
+    this.gamePhase = 'playing';
+    this.wasCaught = false;
+
+    this.scoreSystem.reset();
+    this.kissSystem.reset();
+    this._cleanupHorrorEnding();
+    this._clearOverlayTimer();
+    this.ui.endPanelController?.reset();
+
+    this.ui.updateHUD({
+      playerName: this.playerName,
+      kissCount: 0,
+      score: 0,
+      timer: GAME_CONFIG.gameDuration,
+    });
+    if (this.kissSystem?.scorePopup?.hudScore) {
+      this.kissSystem.scorePopup.hudScore.classList.remove('hud__value--bump');
+    }
+
+    this.characterAnim.resetSpritesToDefault();
+    this.characterAnim.start();
+    this.bossStateMachine.reset();
+    this.bossStateMachine.start();
+
+    this.characterAnim.waitForSpritesReady(80).then(() => {
+      if (sessionId !== this._startSessionId || this.gamePhase !== 'playing' || !this.isDemoMode()) return;
+      this.ui.hideEndingOverlay();
+      this.ui.showScreen('game');
+      window.scrollTo(0, 0);
+      window.gameSceneScaler?.applySettled();
+      this.ui.setKissButtonEnabled(true);
+
+      this.timerSystem = new TimerSystem(
+        GAME_CONFIG.gameDuration,
+        (remaining) => {
+          this.ui.updateHUD({ timer: remaining });
+          this.demoController?.onTimerTick(remaining);
+        },
+        () => this._onTimeUp()
+      );
+      this.timerSystem.start();
+      this.demoController?.onRoundStarted();
+    });
+  }
+
+  exitDemoToCover() {
+    this._startSessionId += 1;
+    this.gamePhase = 'menu';
+    this.playerName = '';
+    this._activeKissPointerId = null;
+    this._pauseReasons.clear();
+    this.isPaused = false;
+    this._clearOverlayTimer();
+    this._cleanupHorrorEnding();
+    this.ui.hideEndingOverlay();
+    this.timerSystem?.stop();
+    this.bossStateMachine.stop();
+    this.characterAnim.stop();
+    this.characterAnim.resetSpritesToDefault();
+    this.kissSystem.reset();
+    this.ui.endPanelController?.reset();
+    this.ui.updateHUD({
+      playerName: '',
+      kissCount: 0,
+      score: 0,
+      timer: GAME_CONFIG.gameDuration,
+    });
+    if (this.kissSystem?.scorePopup?.hudScore) {
+      this.kissSystem.scorePopup.hudScore.classList.remove('hud__value--bump');
+    }
+    this.ui.setKissButtonEnabled(false);
+    this.ui.showScreen('cover');
+    this.ui.updateBossWarning(GAME_CONFIG.bossStates.IDLE);
   }
 
   startGame() {
@@ -4073,9 +4546,12 @@ class GameManager {
     this.ui.clearEndingStory();
     this.ui.showEndingOverlay(this._endingImageSrc(caught, score), { fadeIn: true });
     this._clearOverlayTimer();
+    const introMs = this.isDemoMode()
+      ? GAME_CONFIG.demo.endingImageIntroMs
+      : GAME_CONFIG.endingSequence.imageIntroMs;
     this._overlayTimeoutId = setTimeout(() => {
       this._advanceEndingSequence(true);
-    }, GAME_CONFIG.endingSequence.imageIntroMs);
+    }, introMs);
   }
 
   _advanceEndingSequence(isAuto = false) {
@@ -4090,9 +4566,12 @@ class GameManager {
 
     if (this._endingStep <= lines.length) {
       this.ui.setEndingStoryLines(lines, this._endingStep);
+      const lineMs = this.isDemoMode()
+        ? GAME_CONFIG.demo.endingLineIntervalMs
+        : GAME_CONFIG.endingSequence.lineIntervalMs;
       this._overlayTimeoutId = setTimeout(() => {
         this._advanceEndingSequence(true);
-      }, GAME_CONFIG.endingSequence.lineIntervalMs);
+      }, lineMs);
       return;
     }
 
@@ -4122,9 +4601,9 @@ class GameManager {
     const score = this.scoreSystem.getScore();
     const kissCount = this.scoreSystem.getKissCount();
     const ending = determineEnding(caught, score);
-    const cheatsUsed = this.hasActiveCheats();
+    const cheatsUsed = this.isDemoMode() ? false : this.hasActiveCheats();
 
-    if (ending !== 'BAD END' && !cheatsUsed) {
+    if (!this.isDemoMode() && ending !== 'BAD END' && !cheatsUsed) {
       this.leaderboard.saveEntry({
         playerName: this.playerName,
         score,
@@ -4134,6 +4613,10 @@ class GameManager {
     }
 
     this.ui.showEndScreen({ playerName: this.playerName, score, kissCount, ending, cheatsUsed });
+
+    if (this.isDemoMode()) {
+      this.demoController?.onSettlementShown();
+    }
   }
 
   returnToMenu() {
